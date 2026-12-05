@@ -1,3 +1,8 @@
+// Copyright (C) 2021-2026 Sourav K (Twilight)
+//
+// Part of 𝐒𝐘𝐍𝐀𝐏𝐒𝐄-𝐗 모-MD, free software under version 3 of the GNU General Public
+// License with additional terms. See the LICENSE and NOTICE files.
+
 const config = require("../config");
 const context = require("./context");
 const events = require("./events");
@@ -30,17 +35,9 @@ function mayHandle(sessionId, row) {
 let updateTimer = null;
 let updaterNotified = false;
 let isAutoUpdating = false;
+let redeployNotified = false;
 
-function isNewerVersion(remote, local) {
-  const a = String(remote || "").split(".").map((n) => parseInt(n, 10) || 0);
-  const b = String(local || "").split(".").map((n) => parseInt(n, 10) || 0);
-  for (let i = 0; i < Math.max(a.length, b.length); i++) {
-    const x = a[i] || 0;
-    const y = b[i] || 0;
-    if (x !== y) return x > y;
-  }
-  return false;
-}
+const { isNewerVersion } = require("./services/updater");
 
 function destroyTasks(sessionId) {
   const mine = activeTasks.get(sessionId);
@@ -71,8 +68,11 @@ async function notifyOwners(text) {
     sent.add(owner);
     try {
       await client.sendMessage(owner, { text });
-    } catch (_) {}
+    } catch (_) {
+      sent.delete(owner);
+    }
   }
+  return sent.size;
 }
 
 function startTask(sessionId, expression, run) {
@@ -94,7 +94,10 @@ function muteTask(client, jid, row, sessionId, inSession, setting, text) {
         await client.groupSettingUpdate(jid, setting);
         await client.sendMessage(jid, { text: text() });
       } catch (error) {
-        console.error(`Error in ${setting === "announcement" ? "automute" : "autounmute"} task for ${jid}:`, error);
+        console.error(
+          `Error in ${setting === "announcement" ? "automute" : "autounmute"} task for ${jid}:`,
+          error,
+        );
       }
     });
 }
@@ -124,13 +127,29 @@ async function sendDueMessages(client, sessionId) {
           messageData = { text: msg.dataValues.message };
         }
 
+        const sendable = [
+          "text",
+          "image",
+          "video",
+          "audio",
+          "document",
+          "sticker",
+        ].some((k) => messageData?.[k]);
+        if (!sendable) {
+          console.error(
+            `Dropping unsendable scheduled message ${msg.dataValues.id}`,
+          );
+          await scheduledMessages.markAsSent(msg.dataValues.id);
+          continue;
+        }
+
         await client.sendMessage(jid, messageData);
         await scheduledMessages.markAsSent(msg.dataValues.id);
         console.log(`✅ Sent scheduled message to ${jid}`);
       } catch (error) {
         console.error(
           `❌ Failed to send scheduled message to ${msg.dataValues.jid}:`,
-          error
+          error,
         );
       }
     }
@@ -142,7 +161,8 @@ async function sendDueMessages(client, sessionId) {
 const signatures = new Map();
 
 function signatureOf(mutes, unmutes, pending) {
-  const rows = (list) => list.map((r) => [r.dataValues.id, r.dataValues.chat, r.dataValues.time]);
+  const rows = (list) =>
+    list.map((r) => [r.dataValues.id, r.dataValues.chat, r.dataValues.time]);
   return JSON.stringify([rows(mutes), rows(unmutes), pending.length > 0]);
 }
 
@@ -154,7 +174,11 @@ async function buildTasks(client, session, sessionId, { force = false } = {}) {
   }
 
   const [mutes, unmutes, pending] = await inSession(() =>
-    Promise.all([automute.get(), autounmute.get(), scheduledMessages.getAllPending()])
+    Promise.all([
+      automute.get(),
+      autounmute.get(),
+      scheduledMessages.getAllPending(),
+    ]),
   );
   if (sessions.get(sessionId)?.client !== client) return false;
 
@@ -180,12 +204,20 @@ async function buildTasks(client, session, sessionId, { force = false } = {}) {
     for (const record of list) {
       const row = record.dataValues;
       const [hours, mins] = row.time.split(" ");
-      add(`${mins} ${hours} * * *`, muteTask(client, row.chat, row, sessionId, inSession, setting, text), `${setting} for ${row.chat}`);
+      add(
+        `${mins} ${hours} * * *`,
+        muteTask(client, row.chat, row, sessionId, inSession, setting, text),
+        `${setting} for ${row.chat}`,
+      );
     }
   }
 
   if (pending && pending.length > 0) {
-    add("* * * * *", () => inSession(() => sendDueMessages(client, sessionId)), "scheduled messages");
+    add(
+      "* * * * *",
+      () => inSession(() => sendDueMessages(client, sessionId)),
+      "scheduled messages",
+    );
   }
 
   await Promise.all(started);
@@ -196,7 +228,9 @@ async function buildTasks(client, session, sessionId, { force = false } = {}) {
 const builds = new Map();
 
 function enqueue(sessionId, fn) {
-  const next = (builds.get(sessionId) || Promise.resolve()).catch(() => {}).then(fn);
+  const next = (builds.get(sessionId) || Promise.resolve())
+    .catch(() => {})
+    .then(fn);
   builds.set(sessionId, next);
   const clear = () => {
     if (builds.get(sessionId) === next) builds.delete(sessionId);
@@ -208,98 +242,150 @@ function enqueue(sessionId, fn) {
 function rebuild(sessionId, options) {
   return enqueue(sessionId, async () => {
     const entry = sessions.get(sessionId);
-    if (entry) await buildTasks(entry.client, entry.session, sessionId, options);
+    if (entry)
+      await buildTasks(entry.client, entry.session, sessionId, options);
   });
 }
 
 events.on("schedule:changed", ({ accountId } = {}) => {
   const first = sessions.keys().next().value;
   for (const [sessionId, entry] of sessions) {
-    const concerned = accountId == null || entry.session?.accountId === accountId || sessionId === first;
+    const concerned =
+      accountId == null ||
+      entry.session?.accountId === accountId ||
+      sessionId === first;
     if (!concerned) continue;
-    rebuild(sessionId).catch((error) => console.error("Could not rebuild schedules:", error.message));
+    rebuild(sessionId).catch((error) =>
+      console.error("Could not rebuild schedules:", error.message),
+    );
   }
 });
 
 const detectPlatform = () => platform.detect();
 
 function supportsAutoUpdate() {
-  return (
-    config.AUTO_UPDATE &&
-    (detectPlatform() === "render" || detectPlatform() === "local")
-  );
+  return !!config.AUTO_UPDATE;
 }
 
+// container files reset on restart, and yarn can't run there
+const inContainer = () => {
+  const where = platform.current();
+  return where.name !== "local" || where.inKoyebImage;
+};
+const deploysOnRender = () =>
+  detectPlatform() === "render" && !!config.RENDER_API_KEY;
+
 async function performAutoUpdate() {
-  if (!config.AUTO_UPDATE || isAutoUpdating) return;
+  if (!config.AUTO_UPDATE || isAutoUpdating) return false;
 
   try {
-    if (!(await updater.isGitRepo())) return;
+    if (!(await updater.adoptZip())) return false;
 
     const info = await updater.check();
-    if (!info.isStable) return;
     const { localVersion, remoteVersion } = info;
+    if (!info.isStable || !isNewerVersion(remoteVersion, localVersion))
+      return false;
 
     isAutoUpdating = true;
     const platform = detectPlatform();
 
     console.log(
-      `🔄 Auto-update started: ${localVersion} → ${remoteVersion} (platform: ${platform})`
+      `🔄 Auto-update started: ${localVersion} → ${remoteVersion} (platform: ${platform})`,
     );
 
-    if (platform === "render") {
+    if (deploysOnRender()) {
       try {
         const result = await updater.deployOnRender();
         if (!result.started) {
           console.error("❌ Auto-update failed: RENDER_API_KEY not set");
           isAutoUpdating = false;
-          return;
+          return false;
         }
         console.log("✅ Auto-update: Render deploy initiated");
+        return true;
       } catch (err) {
         console.error("❌ Auto-update failed on Render:", err.message);
         isAutoUpdating = false;
+        return false;
       }
-      return;
     }
 
-    if (platform === "local") {
-      try {
-        const result = await updater.applyLocal();
-        if (!result.updated) {
-          isAutoUpdating = false;
-          console.error("❌ Auto-update skipped: local changes outside plugins/", result.dirty);
-          await notifyOwners(
-            `*_AUTO-UPDATE SKIPPED_*\n\nThese files were changed here and an update would overwrite them:\n${updater.describeDirty(result.dirty)}\n\n_Revert them, or send "${(config.HANDLERS || ".").split("")[0]}update start force" to update anyway._`
-          );
-          return;
-        }
-
-        console.log(
-          `✅ Auto-update completed: ${localVersion} → ${remoteVersion}`
-        );
-        if (result.installError) {
-          isAutoUpdating = false;
-          await notifyOwners(
-            `*_AUTO-UPDATE_*\n\nUpdated to ${remoteVersion}, but installing modules failed: ${result.installError}\n\n_Run "yarn install" in the bot folder, then restart the bot. It was not restarted._`
-          );
-          return;
-        }
-        if (result.moved?.length) {
-          await notifyOwners(
-            `*_AUTO-UPDATE_*\n\nThe bot now ships these files, so your copies were renamed to <name>.bak:\n${result.moved.map((f) => `• ${f}`).join("\n")}`
-          );
-        }
-        await lifecycle.restart("auto-update");
-      } catch (updateErr) {
-        console.error("❌ Auto-update failed:", updateErr.message);
+    try {
+      const result = await updater.applyLocal({ install: !inContainer() });
+      if (result.needsInstall) {
         isAutoUpdating = false;
+        console.error(
+          "❌ Auto-update skipped: new modules can't be installed in this container",
+        );
+        if (!redeployNotified) {
+          redeployNotified =
+            (await notifyOwners(
+              require("../plugins/utils/lang").getString("update")
+                .NEEDS_REDEPLOY,
+            )) > 0;
+        }
+        return true;
       }
+      if (!result.updated) {
+        isAutoUpdating = false;
+        console.error(
+          "❌ Auto-update skipped: local changes outside plugins/",
+          result.dirty,
+        );
+        await notifyOwners(
+          `*_AUTO-UPDATE SKIPPED_*\n\nThese files were changed here and an update would overwrite them:\n${updater.describeDirty(result.dirty)}\n\n_Revert them, or send "${(config.HANDLERS || ".").split("")[0]}update start force" to update anyway._`,
+        );
+        return true;
+      }
+
+      console.log(
+        `✅ Auto-update completed: ${localVersion} → ${remoteVersion}`,
+      );
+      if (result.installError) {
+        isAutoUpdating = false;
+        await notifyOwners(
+          `*_AUTO-UPDATE_*\n\nUpdated to ${remoteVersion}, but installing modules failed: ${result.installError}\n\n_Run "yarn install" in the bot folder, then restart the bot. It was not restarted._`,
+        );
+        return true;
+      }
+      if (result.moved?.length) {
+        await notifyOwners(
+          `*_AUTO-UPDATE_*\n\nThe bot now ships these files, so your copies were renamed to <name>.bak:\n${result.moved.map((f) => `• ${f}`).join("\n")}`,
+        );
+      }
+      try {
+        require("./services/updater").writeUpdateNote(
+          remoteVersion,
+          info.commits?.all,
+        );
+      } catch (_) {}
+      await lifecycle.restart("auto-update");
+      isAutoUpdating = false;
+      return true;
+    } catch (updateErr) {
+      console.error("❌ Auto-update failed:", updateErr.message);
+      isAutoUpdating = false;
+      return false;
     }
   } catch (error) {
     console.error("Auto-update check error:", error.message);
     isAutoUpdating = false;
+    return false;
   }
+}
+
+const BOOT_UPDATE_TIMEOUT = 30000;
+
+// before any socket opens, so a behind build never connects or sends a start message
+async function updateBeforeConnect() {
+  if (!supportsAutoUpdate()) return;
+  const running = performAutoUpdate();
+  await Promise.race([
+    running,
+    new Promise((resolve) => setTimeout(resolve, BOOT_UPDATE_TIMEOUT).unref()),
+  ]);
+  // the timeout is for a slow check; never connect while files or modules are being replaced
+  if (isAutoUpdating) await running;
 }
 
 async function checkUpdates() {
@@ -311,7 +397,15 @@ async function checkUpdates() {
 
     if (isNewerVersion(remoteVersion, localVersion)) {
       const platform = detectPlatform();
-      const autoUpdateSupported = supportsAutoUpdate();
+      // mark first so a failing socket cannot loop git fetch forever
+      updaterNotified = true;
+      if (
+        supportsAutoUpdate() &&
+        !deploysOnRender() &&
+        (await performAutoUpdate())
+      )
+        return;
+      const autoUpdateSupported = supportsAutoUpdate() && deploysOnRender();
 
       let changelog = `*_UPDATE AVAILABLE_*\n\nYour current version: *${localVersion}*\nNew version: *${remoteVersion}*\n\n`;
 
@@ -323,9 +417,7 @@ async function checkUpdates() {
           if (commits.total > 0) {
             changelog += `*_CHANGELOG:_*\n\n`;
             for (let i in commits.all) {
-              changelog += `${parseInt(i) + 1}• *${
-                commits.all[i].message
-              }*\n`;
+              changelog += `${parseInt(i) + 1}• *${commits.all[i].message}*\n`;
             }
             fetchedGitChangelog = true;
           } else {
@@ -353,8 +445,6 @@ async function checkUpdates() {
         changelog += `\n\n_⚠️ Auto-update not supported on ${platformName}. Please update manually._\n_For help, join: ${config.SUPPORT_GROUP}_`;
       }
 
-      // mark first so a failing socket cannot loop git fetch forever
-      updaterNotified = true;
       await notifyOwners(changelog.trim());
 
       if (autoUpdateSupported) {
@@ -375,7 +465,10 @@ async function sendOfflinePresence(sessionId) {
 
 function startUpdateChecker() {
   if (updateTimer) return;
-  updateTimer = setInterval(() => context.runUnscoped(checkUpdates), UPDATE_INTERVAL);
+  updateTimer = setInterval(
+    () => context.runUnscoped(checkUpdates),
+    UPDATE_INTERVAL,
+  );
   updateTimer.unref?.();
 }
 
@@ -385,7 +478,10 @@ const Schedule = async (client, sessionId = client?.user?.id || "default") => {
 
   const session = context.current();
   const presenceTimer = setInterval(
-    () => (session ? context.run(session, () => sendOfflinePresence(sessionId)) : sendOfflinePresence(sessionId)),
+    () =>
+      session
+        ? context.run(session, () => sendOfflinePresence(sessionId))
+        : sendOfflinePresence(sessionId),
     PRESENCE_INTERVAL,
   );
   presenceTimer.unref?.();
@@ -415,8 +511,11 @@ Schedule.cleanup = async (sessionId) => {
   updateTimer = null;
 };
 
-Schedule.settled = () => Promise.all([...builds.values()].map((p) => p.catch(() => {})));
+Schedule.settled = () =>
+  Promise.all([...builds.values()].map((p) => p.catch(() => {})));
 Schedule.isNewerVersion = isNewerVersion;
 Schedule.performAutoUpdate = performAutoUpdate;
+Schedule.updateBeforeConnect = updateBeforeConnect;
+Schedule.checkUpdates = checkUpdates;
 
 module.exports = Schedule;

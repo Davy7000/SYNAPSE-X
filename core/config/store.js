@@ -1,3 +1,8 @@
+// Copyright (C) 2021-2026 Sourav K (Twilight)
+//
+// Part of 𝐒𝐘𝐍𝐀𝐏𝐒𝐄-𝐗 모-MD, free software under version 3 of the GNU General Public
+// License with additional terms. See the LICENSE and NOTICE files.
+
 // resolution and storage behind the config proxy. lookup order: session override,
 // global override, env-built base, process.env. must not require config.js at load (circular).
 const schema = require("./schema");
@@ -48,7 +53,7 @@ function sessionValues(accountId, create = false) {
 
 // a throwing listener must not make `config.X = v` throw in a plugin
 function notify(key, value, accountId = null) {
-  const sessionId = accountId ? context.current()?.sessionId ?? null : null;
+  const sessionId = accountId ? (context.current()?.sessionId ?? null) : null;
   try {
     events.emit("config:changed", { key, value, sessionId, accountId });
   } catch (error) {
@@ -61,7 +66,9 @@ function defaultOf(entry) {
 }
 
 function normalize(entry, value) {
-  return entry.normalize && typeof value === "string" ? entry.normalize(value) : value;
+  return entry.normalize && typeof value === "string"
+    ? entry.normalize(value)
+    : value;
 }
 
 function coerce(key, raw) {
@@ -69,7 +76,7 @@ function coerce(key, raw) {
   if (raw === undefined) return defaultOf(entry);
   switch (entry.type) {
     case "bool": {
-      if (raw === null || (typeof raw === "object")) return raw;
+      if (raw === null || typeof raw === "object") return raw;
       return parseBool(raw) ?? false;
     }
     case "int":
@@ -102,12 +109,17 @@ function get(key) {
   }
   if (overrides.has(key)) return overrides.get(key);
   if (key in base) return base[key];
-  if (typeof key === "string" && process.env[key] !== undefined) return process.env[key];
+  if (typeof key === "string" && process.env[key] !== undefined)
+    return process.env[key];
   return undefined;
 }
 
 function has(key) {
-  return isOverridden(key) || key in base || (typeof key === "string" && key in process.env);
+  return (
+    isOverridden(key) ||
+    key in base ||
+    (typeof key === "string" && key in process.env)
+  );
 }
 
 // db first, memory second: a failed write leaves the live value alone
@@ -132,7 +144,9 @@ function set(key, value, { persist = false } = {}) {
 function unset(key, { persist = false } = {}) {
   const accountId = sessionAccount(key);
   const apply = () => {
-    const had = accountId ? Boolean(sessionValues(accountId)?.delete(key)) : overrides.delete(key);
+    const had = accountId
+      ? Boolean(sessionValues(accountId)?.delete(key))
+      : overrides.delete(key);
     notify(key, get(key), accountId);
     return had;
   };
@@ -171,7 +185,10 @@ function loadSessions(rows = []) {
 
 async function reloadSessions() {
   const { SessionVariable } = require("../database");
-  const rows = await SessionVariable.findAll({ attributes: ["accountId", "key", "value"], raw: true });
+  const rows = await SessionVariable.findAll({
+    attributes: ["accountId", "key", "value"],
+    raw: true,
+  });
   return loadSessions(rows);
 }
 
@@ -181,7 +198,10 @@ function clearSessions() {
 
 function isOverridden(key) {
   const accountId = sessionAccount(key);
-  return Boolean(accountId && sessionOverrides.get(accountId)?.has(key)) || overrides.has(key);
+  return (
+    Boolean(accountId && sessionOverrides.get(accountId)?.has(key)) ||
+    overrides.has(key)
+  );
 }
 
 function currentSessionValues() {
@@ -194,13 +214,18 @@ function overriddenKeys() {
 }
 
 function snapshot() {
-  return { ...base, ...Object.fromEntries(overrides), ...Object.fromEntries(currentSessionValues()) };
+  return {
+    ...base,
+    ...Object.fromEntries(overrides),
+    ...Object.fromEntries(currentSessionValues()),
+  };
 }
 
 function sourceOf(key) {
   if (isOverridden(key)) return "database";
   if (key in base) return "config";
-  if (typeof key === "string" && process.env[key] !== undefined) return "environment";
+  if (typeof key === "string" && process.env[key] !== undefined)
+    return "environment";
   return "not_found";
 }
 

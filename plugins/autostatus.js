@@ -1,3 +1,8 @@
+// Copyright (C) 2021-2026 Sourav K (Twilight)
+//
+// Part of 𝐒𝐘𝐍𝐀𝐏𝐒𝐄-𝐗 모-MD, free software under version 3 of the GNU General Public
+// License with additional terms. See the LICENSE and NOTICE files.
+
 const { Module } = require("../main");
 const config = require("../config");
 const { setVar } = require("./manage");
@@ -14,7 +19,9 @@ function cleanEmojis(text) {
   const list = String(text || "")
     .split(/[,\s]+/)
     .filter(Boolean);
-  const isEmoji = (e) => /[\p{Extended_Pictographic}\p{Regional_Indicator}]/u.test(e) && !/[\p{L}\p{N}]/u.test(e);
+  const isEmoji = (e) =>
+    /[\p{Extended_Pictographic}\p{Regional_Indicator}]/u.test(e) &&
+    !/[\p{L}\p{N}]/u.test(e);
   if (!list.length || !list.every(isEmoji)) return null;
   return list.join(",");
 }
@@ -26,7 +33,15 @@ const emojiLine = () => {
 
 function statusText() {
   const p = helpPrefix();
-  return Lang.STATUS.format(onOff(config.AUTO_READ_STATUS || config.AUTO_LIKE_STATUS), onOff(config.AUTO_LIKE_STATUS), emojiLine(), p, p, p, p);
+  return Lang.STATUS.format(
+    onOff(config.AUTO_READ_STATUS || config.AUTO_LIKE_STATUS),
+    onOff(config.AUTO_LIKE_STATUS),
+    emojiLine(),
+    p,
+    p,
+    p,
+    p,
+  );
 }
 
 Module(
@@ -62,16 +77,12 @@ Module(
         await setVar("AUTO_LIKE_STATUS", on ? "true" : "false");
         if (on) await setVar("AUTO_READ_STATUS", "true");
         return await m.sendReply(
-          on
-            ? Lang.LIKE_ON.format(emojiLine())
-            : Lang.LIKE_OFF
+          on ? Lang.LIKE_ON.format(emojiLine()) : Lang.LIKE_OFF,
         );
       }
       const emojis = cleanEmojis(arg);
       if (!emojis) {
-        return await m.sendReply(
-          Lang.NEED_EMOJI.format(helpPrefix())
-        );
+        return await m.sendReply(Lang.NEED_EMOJI.format(helpPrefix()));
       }
       await setVar("STATUS_LIKE_EMOJI", emojis);
       await setVar("AUTO_LIKE_STATUS", "true");
@@ -80,5 +91,5 @@ Module(
     }
 
     return await m.sendReply(statusText());
-  }
+  },
 );

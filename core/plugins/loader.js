@@ -1,3 +1,8 @@
+// Copyright (C) 2021-2026 Sourav K (Twilight)
+//
+// Part of 𝐒𝐘𝐍𝐀𝐏𝐒𝐄-𝐗 모-MD, free software under version 3 of the GNU General Public
+// License with additional terms. See the LICENSE and NOTICE files.
+
 // order matters: plugins read config (HANDLERS, MODE, LANGUAGE) when they load
 const fs = require("fs");
 const path = require("path");
@@ -6,7 +11,8 @@ const config = require("../../config");
 const { setCurrentSource } = require("./registry");
 
 const PLUGIN_DIR = "./plugins";
-const FETCH_TIMEOUT_MS = () => parseInt(process.env.PLUGIN_FETCH_TIMEOUT || "15000", 10);
+const FETCH_TIMEOUT_MS = () =>
+  parseInt(process.env.PLUGIN_FETCH_TIMEOUT || "15000", 10);
 const MAX_PLUGIN_BYTES = 2 * 1024 * 1024;
 
 async function loadDbConfig() {
@@ -75,8 +81,15 @@ async function syncTables() {
   // postgres keeps the enum it was created with
   if (config.sequelize.getDialect() === "postgres") {
     await config.sequelize
-      .query(`ALTER TYPE "enum_account_anti_status_mentions_action" ADD VALUE IF NOT EXISTS 'warn'`)
-      .catch((err) => console.warn("Could not add 'warn' to the antistatus action enum:", err.message));
+      .query(
+        `ALTER TYPE "enum_account_anti_status_mentions_action" ADD VALUE IF NOT EXISTS 'warn'`,
+      )
+      .catch((err) =>
+        console.warn(
+          "Could not add 'warn' to the antistatus action enum:",
+          err.message,
+        ),
+      );
   }
 }
 
@@ -87,7 +100,9 @@ async function restoreExternalPlugins() {
     const pluginPath = `${PLUGIN_DIR}/${plugin.dataValues.name}.js`;
     // the name comes from the db: never write outside plugins/
     if (path.dirname(path.resolve(pluginPath)) !== path.resolve(PLUGIN_DIR)) {
-      console.error(`Skipping plugin with an unsafe name: ${plugin.dataValues.name}`);
+      console.error(
+        `Skipping plugin with an unsafe name: ${plugin.dataValues.name}`,
+      );
       continue;
     }
     if (fs.existsSync(pluginPath)) continue;

@@ -1,4 +1,3 @@
-// built-in list for ANTI_WORDS=auto: strong English profanity, matched as whole words
 module.exports = [
   "asshole",
   "assholes",

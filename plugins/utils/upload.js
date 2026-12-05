@@ -1,3 +1,8 @@
+// Copyright (C) 2021-2026 Sourav K (Twilight)
+//
+// Part of 𝐒𝐘𝐍𝐀𝐏𝐒𝐄-𝐗 모-MD, free software under version 3 of the GNU General Public
+// License with additional terms. See the LICENSE and NOTICE files.
+
 const axios = require("axios");
 const FormData = require("form-data");
 const fs = require("fs");
@@ -36,7 +41,7 @@ const fetchAuthToken = async () => {
   try {
     const response = await axios.get(IMGBB_BASE_URL, { timeout: TIMEOUT_MS });
     const authTokenMatch = response.data.match(
-      /PF\.obj\.config\.auth_token="([a-f0-9]{40})"/
+      /PF\.obj\.config\.auth_token="([a-f0-9]{40})"/,
     );
 
     if (authTokenMatch && authTokenMatch[1]) {
@@ -82,11 +87,14 @@ const uploadToImgbb = async (imagePath) => {
   }
 };
 
-// fetches a user-supplied URL: every hop must be a public http(s) host, and the body is capped
-async function fetchPublic(url, { maxBytes, timeout = 60000, maxRedirects = 5 } = {}) {
+async function fetchPublic(
+  url,
+  { maxBytes, timeout = 60000, maxRedirects = 5 } = {},
+) {
   let current = url;
   for (let hop = 0; hop <= maxRedirects; hop++) {
-    if (!(await isPublicHttpUrl(current))) throw new Error("URL is not a public http(s) address");
+    if (!(await isPublicHttpUrl(current)))
+      throw new Error("URL is not a public http(s) address");
     const response = await axios.get(current, {
       responseType: "stream",
       timeout,
@@ -95,7 +103,8 @@ async function fetchPublic(url, { maxBytes, timeout = 60000, maxRedirects = 5 } 
     });
     if (response.status >= 300) {
       response.data.destroy();
-      if (!response.headers.location) throw new Error("Redirect without a location");
+      if (!response.headers.location)
+        throw new Error("Redirect without a location");
       current = new URL(response.headers.location, current).toString();
       continue;
     }
@@ -108,7 +117,8 @@ async function fetchPublic(url, { maxBytes, timeout = 60000, maxRedirects = 5 } 
     const counter = new Transform({
       transform(chunk, _enc, cb) {
         total += chunk.length;
-        if (maxBytes && total > maxBytes) return cb(new Error("File is too large"));
+        if (maxBytes && total > maxBytes)
+          return cb(new Error("File is too large"));
         cb(null, chunk);
       },
     });

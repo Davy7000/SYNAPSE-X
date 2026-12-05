@@ -1,3 +1,8 @@
+// Copyright (C) 2021-2026 Sourav K (Twilight)
+//
+// Part of 𝐒𝐘𝐍𝐀𝐏𝐒𝐄-𝐗 모-MD, free software under version 3 of the GNU General Public
+// License with additional terms. See the LICENSE and NOTICE files.
+
 const fs = require("fs");
 const path = require("path");
 const { UserError } = require("../../core/pipeline/errors");
@@ -13,14 +18,17 @@ try {
 } catch (_) {}
 
 const config = require("../../config");
-const { getTempSubdir, uniqueTempPath, runFfmpeg } = require("../../core/helpers");
+const {
+  getTempSubdir,
+  uniqueTempPath,
+  runFfmpeg,
+} = require("../../core/helpers");
 const { isPublicHttpUrl } = require("./guards");
 const engine = require("./yt-engine");
 const { getString } = require("./lang");
 const Lang = getString("yt");
 
 const tempDir = () => getTempSubdir("yt");
-// above this a video goes out as a document instead of an inline video
 const VIDEO_SIZE_LIMIT = 150 * 1024 * 1024;
 const DEFAULT_MAX_DURATION_MIN = 60;
 // WhatsApp accepts documents up to 2 GB, so the download cap sits there, not at the inline-video limit
@@ -40,7 +48,10 @@ function formatBytes(bytes) {
   if (!bytes) return "0 B";
   const k = 1024;
   const sizes = ["B", "KB", "MB", "GB"];
-  const i = Math.min(sizes.length - 1, Math.floor(Math.log(bytes) / Math.log(k)));
+  const i = Math.min(
+    sizes.length - 1,
+    Math.floor(Math.log(bytes) / Math.log(k)),
+  );
   return Math.round((bytes / Math.pow(k, i)) * 100) / 100 + " " + sizes[i];
 }
 
@@ -72,7 +83,9 @@ function youtubeUrlFrom(text) {
   if (host.endsWith("youtu.be")) id = first;
   else if (first === "watch") id = url.searchParams.get("v");
   else if (["shorts", "live", "embed", "v"].includes(first)) id = second;
-  return /^[\w-]{11}$/.test(id || "") ? `https://www.youtube.com/watch?v=${id}` : null;
+  return /^[\w-]{11}$/.test(id || "")
+    ? `https://www.youtube.com/watch?v=${id}`
+    : null;
 }
 
 function videoIdOf(url) {
@@ -88,10 +101,17 @@ function idFrom(input) {
 }
 
 function durationSeconds(info) {
-  for (const value of [info?.lengthSeconds, info?.durationSeconds, info?.duration]) {
+  for (const value of [
+    info?.lengthSeconds,
+    info?.durationSeconds,
+    info?.duration,
+  ]) {
     if (typeof value === "number" && value > 0) return value;
     if (typeof value === "string" && /^\d+(:\d+){0,2}$/.test(value.trim())) {
-      return value.trim().split(":").reduce((total, part) => total * 60 + Number(part), 0);
+      return value
+        .trim()
+        .split(":")
+        .reduce((total, part) => total * 60 + Number(part), 0);
     }
   }
   return null;
@@ -104,8 +124,14 @@ function limitError(message) {
 }
 
 function assertWithinLimits(info, formats = []) {
-  const maxMinutes = parseInt(config.MAX_YT_DURATION, 10) > 0 ? parseInt(config.MAX_YT_DURATION, 10) : DEFAULT_MAX_DURATION_MIN;
-  const maxMb = parseInt(config.MAX_YT_SIZE, 10) > 0 ? parseInt(config.MAX_YT_SIZE, 10) : DEFAULT_MAX_SIZE_MB;
+  const maxMinutes =
+    parseInt(config.MAX_YT_DURATION, 10) > 0
+      ? parseInt(config.MAX_YT_DURATION, 10)
+      : DEFAULT_MAX_DURATION_MIN;
+  const maxMb =
+    parseInt(config.MAX_YT_SIZE, 10) > 0
+      ? parseInt(config.MAX_YT_SIZE, 10)
+      : DEFAULT_MAX_SIZE_MB;
   const seconds = durationSeconds(info);
   if (seconds && seconds > maxMinutes * 60) {
     throw limitError(Lang.TOO_LONG.format(Math.ceil(seconds / 60), maxMinutes));
@@ -121,11 +147,19 @@ function isRestrictedVideo(info) {
 }
 
 async function downloadFromAPI(url, type, quality) {
-  return (type === "audio" ? await downloadAudio(url) : await downloadVideo(url, quality)).path;
+  return (
+    type === "audio"
+      ? await downloadAudio(url)
+      : await downloadVideo(url, quality)
+  ).path;
 }
 
 function downloadFromExternalAPI(url, quality = "360p") {
-  return downloadFromAPI(url, ["audio", "mp3", "m4a"].includes(quality) ? "audio" : "video", quality);
+  return downloadFromAPI(
+    url,
+    ["audio", "mp3", "m4a"].includes(quality) ? "audio" : "video",
+    quality,
+  );
 }
 
 const heightOf = (quality) => parseInt(quality.match(/(\d+)p/)?.[1] || 0, 10);
@@ -135,12 +169,30 @@ async function getVideoInfo(url) {
   const info = await engine.getInfo(videoId);
   const { pickVideo, pickAudio, labelOf } = engine._internals;
 
-  const labels = [...new Set(info.formats.filter((f) => f.hasVideo).map(labelOf).filter(Boolean))];
+  const labels = [
+    ...new Set(
+      info.formats
+        .filter((f) => f.hasVideo)
+        .map(labelOf)
+        .filter(Boolean),
+    ),
+  ];
   const formats = labels
     .sort((a, b) => heightOf(b) - heightOf(a))
-    .map((quality) => ({ type: "video", quality, size: pickVideo(info.formats, quality)?.size || 0, hasAudio: false }));
+    .map((quality) => ({
+      type: "video",
+      quality,
+      size: pickVideo(info.formats, quality)?.size || 0,
+      hasAudio: false,
+    }));
   const audio = pickAudio(info.formats);
-  if (audio) formats.push({ type: "audio", quality: audio.audioQuality, size: audio.size, hasAudio: true });
+  if (audio)
+    formats.push({
+      type: "audio",
+      quality: audio.audioQuality,
+      size: audio.size,
+      hasAudio: true,
+    });
 
   return {
     videoId,
@@ -151,6 +203,7 @@ async function getVideoInfo(url) {
     thumbnail: info.thumbnail,
     channel: { name: info.author },
     formats,
+    rawFormats: info.formats,
   };
 }
 
@@ -158,7 +211,16 @@ function muxTracks(dl, output) {
   const command = ffmpeg()
     .input(dl.videoPath)
     .input(dl.audioPath)
-    .outputOptions(["-map", "0:v:0", "-map", "1:a:0", "-c", "copy", "-movflags", "+faststart"]);
+    .outputOptions([
+      "-map",
+      "0:v:0",
+      "-map",
+      "1:a:0",
+      "-c",
+      "copy",
+      "-movflags",
+      "+faststart",
+    ]);
   return runFfmpeg(command, output);
 }
 
@@ -167,8 +229,11 @@ async function downloadVideo(url, quality = "360p") {
   const info = await getVideoInfo(url);
   const target = /p$/i.test(quality) ? quality.toLowerCase() : `${quality}p`;
   const videos = info.formats.filter((f) => f.type === "video");
+  const picked = info.rawFormats
+    ? engine._internals.pickVideo(info.rawFormats, target)
+    : videos.find((f) => f.quality === target) || videos.at(-1);
   assertWithinLimits(info, [
-    videos.find((f) => f.quality === target) || videos.at(-1),
+    picked,
     info.formats.find((f) => f.type === "audio"),
   ]);
 
@@ -180,16 +245,27 @@ async function downloadVideo(url, quality = "360p") {
     await fs.promises.unlink(output).catch(() => {});
     throw err;
   } finally {
-    await Promise.all([dl.videoPath, dl.audioPath].map((f) => fs.promises.unlink(f).catch(() => {})));
+    await Promise.all(
+      [dl.videoPath, dl.audioPath].map((f) =>
+        fs.promises.unlink(f).catch(() => {}),
+      ),
+    );
   }
-  return { path: output, title: info.title, quality: dl.quality || target, playable: Boolean(dl.videoMime?.includes("avc1")) };
+  return {
+    path: output,
+    title: info.title,
+    quality: dl.quality || target,
+    playable: Boolean(dl.videoMime?.includes("avc1")),
+  };
 }
 
 async function downloadAudio(url, { best = false, onInfo } = {}) {
   const info = await getVideoInfo(url);
   assertWithinLimits(info, [info.formats.find((f) => f.type === "audio")]);
   if (onInfo) await onInfo(info);
-  const dl = await engine.download(info.videoId, "audio", undefined, { bestAudio: best });
+  const dl = await engine.download(info.videoId, "audio", undefined, {
+    bestAudio: best,
+  });
   return { path: dl.audioPath, title: info.title, info };
 }
 
@@ -310,18 +386,26 @@ async function searchYoutube(query, limit = 10) {
   }));
 }
 
-// [{ quality, size }] best first, plus { audio: true, size } when an audio stream exists
 function qualityOptions(info) {
   const videoFormats = (info.formats || [])
     .filter((f) => f.type === "video" && f.quality)
-    .sort((a, b) => parseInt(b.quality.match(/(\d+)/)?.[1] || 0) - parseInt(a.quality.match(/(\d+)/)?.[1] || 0));
+    .sort(
+      (a, b) =>
+        parseInt(b.quality.match(/(\d+)/)?.[1] || 0) -
+        parseInt(a.quality.match(/(\d+)/)?.[1] || 0),
+    );
   const qualities = [...new Set(videoFormats.map((f) => f.quality))];
   if (!qualities.length) return null;
   const audioFormat = (info.formats || []).find((f) => f.type === "audio");
   const audioSize = parseSize(audioFormat?.size);
   const options = qualities.map((quality) => {
-    const videoSize = parseSize(videoFormats.find((f) => f.quality === quality).size);
-    return { quality, size: videoSize && audioSize ? videoSize + audioSize : 0 };
+    const videoSize = parseSize(
+      videoFormats.find((f) => f.quality === quality).size,
+    );
+    return {
+      quality,
+      size: videoSize && audioSize ? videoSize + audioSize : 0,
+    };
   });
   if (audioFormat) options.push({ audio: true, size: audioSize || 0 });
   return options;
@@ -342,7 +426,11 @@ async function fetchCover(thumbnail, files) {
   try {
     if (!(await isPublicHttpUrl(thumbnail))) return null;
     const res = await fetch(thumbnail, { signal: AbortSignal.timeout(10000) });
-    if (!res.ok || !String(res.headers.get("content-type")).startsWith("image/")) return null;
+    if (
+      !res.ok ||
+      !String(res.headers.get("content-type")).startsWith("image/")
+    )
+      return null;
     const data = Buffer.from(await res.arrayBuffer());
     if (!data.length || data.length > 5 * 1024 * 1024) return null;
     const file = uniqueTempPath("yt_cover.jpg");
@@ -354,14 +442,14 @@ async function fetchCover(thumbnail, files) {
   }
 }
 
-// aac is stream-copied into a tagged m4a; opus/webm is encoded to mp3, or with keepOpus
-// stream-copied into a tagged .opus (ogg can't carry the cover)
 async function tagAudio(input, tags, files, { keepOpus = false } = {}) {
   const aac = !input.endsWith(".webm");
   if (!aac && keepOpus && ffmpeg) {
     const output = uniqueTempPath("yt_audio.opus");
     files.push(output);
-    const command = ffmpeg(input).outputOption("-map", "0:a").outputOption("-c:a", "copy");
+    const command = ffmpeg(input)
+      .outputOption("-map", "0:a")
+      .outputOption("-c:a", "copy");
     for (const key of ["title", "artist", "album"]) {
       if (tags[key]) command.outputOption("-metadata", `${key}=${tags[key]}`);
     }
@@ -376,18 +464,31 @@ async function tagAudio(input, tags, files, { keepOpus = false } = {}) {
     ? { path: input, ext: "m4a", mimetype: "audio/mp4" }
     : { path: input, ext: "webm", mimetype: "audio/webm" };
   if (!ffmpeg) return original;
-  const result = aac ? { ext: "m4a", mimetype: "audio/mp4" } : { ext: "mp3", mimetype: "audio/mpeg" };
+  const result = aac
+    ? { ext: "m4a", mimetype: "audio/mp4" }
+    : { ext: "mp3", mimetype: "audio/mpeg" };
   const cover = tags.thumbnail ? await fetchCover(tags.thumbnail, files) : null;
   for (const withCover of cover ? [true, false] : [false]) {
     const output = uniqueTempPath(`yt_audio.${result.ext}`);
     files.push(output);
     const command = ffmpeg(input).outputOption("-map", "0:a");
     if (aac) command.outputOption("-c:a", "copy");
-    else command.outputOption("-c:a", "libmp3lame").outputOption("-q:a", "2").outputOption("-id3v2_version", "3");
+    else
+      command
+        .outputOption("-c:a", "libmp3lame")
+        .outputOption("-q:a", "2")
+        .outputOption("-id3v2_version", "3");
     if (withCover) {
       command.input(cover).outputOption("-map", "1:v");
-      if (aac) command.outputOption("-c:v", "copy").outputOption("-disposition:v:0", "attached_pic");
-      else command.outputOption("-c:v", "mjpeg").outputOption("-metadata:s:v", "title=Album cover").outputOption("-metadata:s:v", "comment=Cover (front)");
+      if (aac)
+        command
+          .outputOption("-c:v", "copy")
+          .outputOption("-disposition:v:0", "attached_pic");
+      else
+        command
+          .outputOption("-c:v", "mjpeg")
+          .outputOption("-metadata:s:v", "title=Album cover")
+          .outputOption("-metadata:s:v", "comment=Cover (front)");
     }
     if (aac) command.outputOption("-movflags", "+faststart");
     for (const key of ["title", "artist", "album"]) {
@@ -416,7 +517,9 @@ function statusReporter(message, existing) {
 }
 
 function removeFiles(files) {
-  return Promise.all(files.map((file) => fs.promises.unlink(file).catch(() => {})));
+  return Promise.all(
+    files.map((file) => fs.promises.unlink(file).catch(() => {})),
+  );
 }
 
 function failureText(error) {
@@ -429,15 +532,31 @@ function failureText(error) {
   }
   const message = error.primary || error.message || "";
   if (/LOGIN_REQUIRED|not a bot/i.test(message)) return Lang.SIGNIN_CHECK;
-  if (/AGE_CHECK_REQUIRED|AGE_VERIFICATION_REQUIRED|confirm your age/i.test(message)) return Lang.AGE_RESTRICTED;
+  if (
+    /AGE_CHECK_REQUIRED|AGE_VERIFICATION_REQUIRED|confirm your age/i.test(
+      message,
+    )
+  )
+    return Lang.AGE_RESTRICTED;
   if (/needs to be reloaded/i.test(message)) return Lang.REJECTED;
-  if (/private video|video unavailable|has been removed|ERROR \(/i.test(message)) return Lang.UNAVAILABLE;
+  if (
+    /private video|video unavailable|has been removed|ERROR \(/i.test(message)
+  )
+    return Lang.UNAVAILABLE;
   return Lang.DOWNLOAD_FAILED;
 }
 
-const safeFileName = (title) => String(title || "audio").replace(/[\\/:*?"<>|\r\n]+/g, "_").trim().slice(0, 100) || "audio";
+const safeFileName = (title) =>
+  String(title || "audio")
+    .replace(/[\\/:*?"<>|\r\n]+/g, "_")
+    .trim()
+    .slice(0, 100) || "audio";
 
-async function sendYoutubeAudio(message, url, { asDocument = false, best = false, meta = {}, status = null } = {}) {
+async function sendYoutubeAudio(
+  message,
+  url,
+  { asDocument = false, best = false, meta = {}, status = null } = {},
+) {
   const say = statusReporter(message, status);
   const files = [];
   try {
@@ -465,7 +584,9 @@ async function sendYoutubeAudio(message, url, { asDocument = false, best = false
           caption: `_*${tags.title}*_`,
         });
       } else {
-        await message.sendReply({ stream }, "audio", { mimetype: audio.mimetype });
+        await message.sendReply({ stream }, "audio", {
+          mimetype: audio.mimetype,
+        });
       }
     } finally {
       stream.destroy();
@@ -481,7 +602,12 @@ async function sendYoutubeAudio(message, url, { asDocument = false, best = false
   }
 }
 
-async function sendYoutubeVideo(message, url, quality = "360p", { status = null } = {}) {
+async function sendYoutubeVideo(
+  message,
+  url,
+  quality = "360p",
+  { status = null } = {},
+) {
   const say = statusReporter(message, status);
   const files = [];
   try {
@@ -498,7 +624,11 @@ async function sendYoutubeVideo(message, url, quality = "360p", { status = null 
         await message.sendMessage({ stream }, "document", {
           fileName: `${safeFileName(result.title)}.mp4`,
           mimetype: "video/mp4",
-          caption: Lang.VIDEO_DOC_CAPTION.format(result.title, formatBytes(size), quality),
+          caption: Lang.VIDEO_DOC_CAPTION.format(
+            result.title,
+            formatBytes(size),
+            quality,
+          ),
         });
       } else {
         await message.sendReply({ stream }, "video", {

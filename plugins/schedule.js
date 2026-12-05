@@ -1,3 +1,8 @@
+// Copyright (C) 2021-2026 Sourav K (Twilight)
+//
+// Part of 𝐒𝐘𝐍𝐀𝐏𝐒𝐄-𝐗 모-MD, free software under version 3 of the GNU General Public
+// License with additional terms. See the LICENSE and NOTICE files.
+
 const { Module } = require("../main");
 const { scheduledMessages } = require("./utils/db/schedulers");
 const { helpPrefix } = require("../core/plugins/registry");
@@ -25,23 +30,28 @@ function localDate(year, month, day, hours, minutes) {
   return valid ? date : null;
 }
 
-// returns the moment to store: one minute before the requested time, as the minute scheduler expects
+// relative forms are stored a minute early, clock and date forms exactly
 function parseTime(timeStr, now = new Date()) {
   const text = String(timeStr).trim();
   const MINUTE = 60 * 1000;
   const unitMs = { d: 86400000, h: 3600000, m: MINUTE, s: 1000 };
 
   const single = text.match(/^(\d+)([dhms])$/i);
-  const compound = text.match(/^(\d+)h(\d+)m$/i) || text.match(/^(\d+)m(\d+)s$/i);
+  const compound =
+    text.match(/^(\d+)h(\d+)m$/i) || text.match(/^(\d+)m(\d+)s$/i);
   if (single || compound) {
     let ms;
     if (single) {
       ms = parseInt(single[1]) * unitMs[single[2].toLowerCase()];
     } else {
-      const [first, second] = /h/i.test(text) ? [unitMs.h, unitMs.m] : [unitMs.m, unitMs.s];
+      const [first, second] = /h/i.test(text)
+        ? [unitMs.h, unitMs.m]
+        : [unitMs.m, unitMs.s];
       ms = parseInt(compound[1]) * first + parseInt(compound[2]) * second;
     }
-    return Number.isSafeInteger(ms) ? new Date(now.getTime() + ms - MINUTE) : null;
+    return Number.isSafeInteger(ms)
+      ? new Date(now.getTime() + ms - MINUTE)
+      : null;
   }
 
   const clock = text.match(/^(\d{1,2}):(\d{2})(\s*[ap]m)?$/i);
@@ -58,24 +68,33 @@ function parseTime(timeStr, now = new Date()) {
     const target = new Date(now);
     target.setHours(hours, minutes, 0, 0);
     if (target < now) target.setDate(target.getDate() + 1);
-    return new Date(target.getTime() - MINUTE);
+    return target;
   }
 
-  const iso = text.match(/^(\d{4})-(\d{1,2})-(\d{1,2})[ T]\s*(\d{1,2}):(\d{2})$/);
+  const iso = text.match(
+    /^(\d{4})-(\d{1,2})-(\d{1,2})[ T]\s*(\d{1,2}):(\d{2})$/,
+  );
   if (iso) {
     const [year, month, day, hours, minutes] = iso.slice(1).map(Number);
     const date = localDate(year, month, day, hours, minutes);
-    return date && new Date(date.getTime() - MINUTE);
+    return date;
   }
 
-  const slashed = text.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})\s+(\d{1,2}):(\d{2})$/);
+  const slashed = text.match(
+    /^(\d{1,2})\/(\d{1,2})\/(\d{4})\s+(\d{1,2}):(\d{2})$/,
+  );
   if (slashed) {
     const [a, b, year, hours, minutes] = slashed.slice(1).map(Number);
-    const date = localDate(year, b, a, hours, minutes) || localDate(year, a, b, hours, minutes);
-    return date && new Date(date.getTime() - MINUTE);
+    const date =
+      localDate(year, b, a, hours, minutes) ||
+      localDate(year, a, b, hours, minutes);
+    return date;
   }
   return null;
 }
+
+// the minute poll sends a row at the first tick after its stored time
+const dueOf = (stored) => new Date(Math.ceil(stored.getTime() / 60000) * 60000);
 
 function formatTime(date) {
   return `${pad(date.getDate())}/${pad(date.getMonth() + 1)}/${date.getFullYear()} ${pad(date.getHours())}:${pad(date.getMinutes())}`;
@@ -86,7 +105,8 @@ function fromNow(date, now = new Date()) {
   const abs = Math.abs(minutes);
   let text;
   if (abs < 1) text = Lang.FEW_SECONDS;
-  else if (abs < 60) text = (abs === 1 ? Lang.MINUTE : Lang.MINUTES).format(abs);
+  else if (abs < 60)
+    text = (abs === 1 ? Lang.MINUTE : Lang.MINUTES).format(abs);
   else if (abs < 1440) {
     const h = Math.round(abs / 60);
     text = (h === 1 ? Lang.HOUR : Lang.HOURS).format(h);
@@ -134,6 +154,8 @@ async function createMessageObject(replyMessage) {
     messageObj.sticker = await encode();
     messageObj._mediaType = "sticker";
   }
+  const { _mediaType, ...rest } = messageObj;
+  if (!Object.keys(rest).length) throw new Error("UNSUPPORTED");
   return JSON.stringify(messageObj);
 }
 
@@ -146,11 +168,18 @@ async function listScheduled(m) {
     let response = Lang.LIST_HEADER;
     pending.sort((a, b) => a.scheduleTime.getTime() - b.scheduleTime.getTime());
     pending.forEach((msg, index) => {
-      const due = new Date(msg.scheduleTime.getTime() + 60000);
+      const due = dueOf(msg.scheduleTime);
       const preview = JSON.parse(msg.message);
       let content = preview.text || preview.caption || Lang.MEDIA_MESSAGE;
       if (content.length > 30) content = content.substring(0, 30) + "...";
-      response += Lang.LIST_ITEM.format(index + 1, msg.id, msg.jid, formatTime(due), fromNow(due), content);
+      response += Lang.LIST_ITEM.format(
+        index + 1,
+        msg.id,
+        msg.jid,
+        formatTime(due),
+        fromNow(due),
+        content,
+      );
     });
     response += Lang.LIST_FOOTER.format(helpPrefix());
     await m.sendReply(response);
@@ -173,14 +202,10 @@ Module(
     const input = (match[1] || "").trim();
     if (/^(?:list|d)(?:\s|$)/i.test(input)) return await listScheduled(m);
     if (!m.reply_message) {
-      return await m.sendReply(
-        Lang.NEED_REPLY.replaceAll("{p}", prefix)
-      );
+      return await m.sendReply(Lang.NEED_REPLY.replaceAll("{p}", prefix));
     }
     if (!input) {
-      return await m.sendReply(
-        Lang.NEED_INPUT.replaceAll("{p}", prefix)
-      );
+      return await m.sendReply(Lang.NEED_INPUT.replaceAll("{p}", prefix));
     }
     const args = input.split(/\s+/);
     if (args.length < 2) {
@@ -199,42 +224,42 @@ Module(
         jid = jidArg;
         timeStr = args.filter((arg) => arg !== jidArg).join(" ");
       } else {
-        return await m.sendReply(
-          Lang.BAD_JID
-        );
+        return await m.sendReply(Lang.BAD_JID);
       }
     }
     const scheduleTime = parseTime(timeStr);
     if (!scheduleTime) {
-      return await m.sendReply(
-        Lang.BAD_TIME
-      );
+      return await m.sendReply(Lang.BAD_TIME);
     }
-    const originalTime = new Date(scheduleTime.getTime() + 60000);
+    const originalTime = dueOf(scheduleTime);
     if (originalTime <= new Date()) {
       return await m.sendReply(Lang.PAST);
     }
     if (originalTime < new Date(Date.now() + 2 * 60000)) {
-      return await m.sendReply(
-        Lang.TOO_SOON
-      );
+      return await m.sendReply(Lang.TOO_SOON);
     }
     try {
       const messageData = await createMessageObject(m.reply_message);
       await scheduledMessages.add(jid, messageData, scheduleTime);
       await m.sendReply(
-        Lang.SCHEDULED.format(formatTime(originalTime), fromNow(originalTime), jid)
+        Lang.SCHEDULED.format(
+          formatTime(originalTime),
+          fromNow(originalTime),
+          jid,
+        ),
       );
     } catch (error) {
       if (error.message === "MEDIA_TOO_LARGE") {
         return await m.sendReply(
-          Lang.TOO_LARGE.format(MAX_MEDIA_BYTES / 1024 / 1024)
+          Lang.TOO_LARGE.format(MAX_MEDIA_BYTES / 1024 / 1024),
         );
       }
+      if (error.message === "UNSUPPORTED")
+        return await m.sendReply(Lang.UNSUPPORTED);
       console.error("Schedule error:", error);
       await m.sendReply(Lang.FAILED);
     }
-  }
+  },
 );
 Module(
   {
@@ -245,9 +270,7 @@ Module(
   },
   async (m, match) => {
     if (!match[1]) {
-      return await m.sendReply(
-        Lang.CANCEL_NEED_ID.format(helpPrefix())
-      );
+      return await m.sendReply(Lang.CANCEL_NEED_ID.format(helpPrefix()));
     }
     const messageId = parseInt(match[1].trim());
     if (isNaN(messageId)) {
@@ -256,9 +279,7 @@ Module(
     try {
       const success = await scheduledMessages.delete(messageId);
       if (success) {
-        await m.sendReply(
-          Lang.CANCELLED.format(messageId)
-        );
+        await m.sendReply(Lang.CANCELLED.format(messageId));
       } else {
         await m.sendReply(Lang.NOT_FOUND);
       }
@@ -266,7 +287,7 @@ Module(
       console.error("Cancel scheduled error:", error);
       await m.sendReply(Lang.CANCEL_FAILED);
     }
-  }
+  },
 );
 
 module.exports = { parseTime };

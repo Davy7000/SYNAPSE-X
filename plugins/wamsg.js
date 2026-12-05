@@ -1,23 +1,37 @@
+// Copyright (C) 2021-2026 Sourav K (Twilight)
+//
+// Part of 𝐒𝐘𝐍𝐀𝐏𝐒𝐄-𝐗 모-MD, free software under version 3 of the GNU General Public
+// License with additional terms. See the LICENSE and NOTICE files.
+
 const { Module } = require("../main");
 const { isAdmin } = require("./utils");
-const { ownerTarget } = require("../core/identity");
-const { getFullMessage, hasPendingWrites, flushPendingWrites } = require("../core/store");
+const { ownerTarget, isGroup } = require("../core/identity");
+const {
+  getFullMessage,
+  hasPendingWrites,
+  flushPendingWrites,
+} = require("../core/store");
 const { extractViewOnce, hasViewOnceContent } = require("./utils/viewonce");
-const { findStickerAudio, sendStickerAudio } = require("../core/session/features/new-media");
+const {
+  findStickerAudio,
+  sendStickerAudio,
+} = require("../core/session/features/new-media");
 const { getString } = require("./utils/lang");
 const Lang = getString("wamsg");
 
 // newer WhatsApp quotes view-once as a stub with no key/link to download from
-const hasMediaDetails = (node) => Boolean(node && (node.mediaKey || node.url || node.directPath));
+const hasMediaDetails = (node) =>
+  Boolean(node && (node.mediaKey || node.url || node.directPath));
 
 async function reportVVFailure(m, reason) {
-  const where = m.isGroup ? Lang.GROUP.format(m.jid.split("@")[0]) : m.jid.split("@")[0];
+  const where = m.isGroup
+    ? Lang.GROUP.format(m.jid.split("@")[0])
+    : m.jid.split("@")[0];
   try {
     await m.client.sendMessage(ownerTarget(m.client), {
       text: Lang.VV_FAILED.format(where, reason),
     });
-  } catch (_) {
-  }
+  } catch (_) {}
 }
 
 // the stub has no media, so look the message up in the store, flushing pending writes once
@@ -54,7 +68,7 @@ Module(
     await m.client.sendMessage(m.jid, {
       react: { text: t[1], key: m.quoted.key },
     });
-  }
+  },
 );
 Module(
   {
@@ -66,26 +80,28 @@ Module(
     if (t[1] && m.reply_message?.text && m.quoted.key.fromMe) {
       await m.edit(t[1], m.jid, m.quoted.key);
     }
-  }
+  },
 );
 const forwardTo = (command, forwarded) => async (m, t) => {
   if (!m.reply_message) return await m.sendReply(Lang.NEED_REPLY);
   const query = t[1] || m.jid;
   const jidMap = query.split(" ").filter((x) => x.includes("@"));
   if (!jidMap.length) {
-    return await m.sendReply(
-      Lang.NO_JID.format(command)
-    );
+    return await m.sendReply(Lang.NO_JID.format(command));
   }
   const contextInfo = forwarded
     ? { isForwarded: true, forwardingScore: 2 }
     : { isForwarded: false };
   // a forwarded copy of the quote would lose the audio, so audio stickers are sent again
-  const audio = m.reply_message.sticker && (await findStickerAudio(m.reply_message));
+  const audio =
+    m.reply_message.sticker && (await findStickerAudio(m.reply_message));
   if (audio) {
     const sticker = await m.reply_message.download("buffer");
     const emojis = m.reply_message.data.message?.stickerMessage?.emojis;
-    for (const jid of jidMap) await sendStickerAudio(m.client, jid, sticker, audio.audioMessage, { emojis });
+    for (const jid of jidMap)
+      await sendStickerAudio(m.client, jid, sticker, audio.audioMessage, {
+        emojis,
+      });
     return;
   }
   for (const jid of jidMap) {
@@ -99,7 +115,7 @@ Module(
     desc: Lang.FORWARD_DESC,
     use: "whatsapp",
   },
-  forwardTo("send", false)
+  forwardTo("send", false),
 );
 Module(
   {
@@ -108,7 +124,7 @@ Module(
     desc: Lang.FORWARD_DESC,
     use: "whatsapp",
   },
-  forwardTo("forward", true)
+  forwardTo("forward", true),
 );
 Module(
   {
@@ -118,8 +134,7 @@ Module(
     use: "misc",
   },
   async (m, t) => {
-    if (!m.reply_message)
-      return await m.sendReply(Lang.RETRY_NEED_REPLY);
+    if (!m.reply_message) return await m.sendReply(Lang.RETRY_NEED_REPLY);
     const { key, message } = m.quoted;
     if (key.fromMe && !m.fromMe) {
       return await m.sendReply(Lang.RETRY_OWNER_ONLY);
@@ -133,7 +148,7 @@ Module(
       messages: [original],
       type: "notify",
     });
-  }
+  },
 );
 Module(
   {
@@ -154,7 +169,8 @@ Module(
 
     const textVV = extractViewOnce(quoted);
     if (textVV?.isText) {
-      const text = textVV.text || (await recoverFromStore(m.quoted?.key?.id))?.text;
+      const text =
+        textVV.text || (await recoverFromStore(m.quoted?.key?.id))?.text;
       if (!text) return await reportVVFailure(m, TEXT_STUB_REASON);
       try {
         return await m.client.sendMessage(m.jid, { text });
@@ -196,10 +212,10 @@ Module(
     const directType = quoted.imageMessage
       ? "imageMessage"
       : quoted.audioMessage
-      ? "audioMessage"
-      : quoted.videoMessage
-      ? "videoMessage"
-      : null;
+        ? "audioMessage"
+        : quoted.videoMessage
+          ? "videoMessage"
+          : null;
 
     if (directType && quoted[directType]?.viewOnce) {
       quoted[directType].viewOnce = false;
@@ -207,20 +223,23 @@ Module(
     }
 
     await m.sendReply(Lang.NOT_VV);
-  }
+  },
 );
 Module(
   {
-    pattern: "delete",
+    pattern: "(?:delete|del)(?!\\S)",
     fromMe: true,
     desc: Lang.DELETE_DESC,
   },
   async (m, t) => {
     if (!m.reply_message) return;
-    m.jid = m.quoted.key.remoteJid;
+    const chat = m.quoted.key.remoteJid;
+    if (!m.quoted.key.fromMe && !isGroup(chat))
+      return await m.sendReply(Lang.ONLY_OWN);
+    m.jid = chat;
     if (!m.quoted.key.fromMe && !(await isAdmin(m))) {
       return await m.sendReply(Lang.NOT_ADMIN);
     }
     return await m.client.sendMessage(m.jid, { delete: m.quoted.key });
-  }
+  },
 );

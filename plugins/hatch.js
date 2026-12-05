@@ -1,14 +1,20 @@
-// .hatch: link another number as a new bot in this process, from chat (qr or pairing code)
+// Copyright (C) 2021-2026 Sourav K (Twilight)
+//
+// Part of 𝐒𝐘𝐍𝐀𝐏𝐒𝐄-𝐗 모-MD, free software under version 3 of the GNU General Public
+// License with additional terms. See the LICENSE and NOTICE files.
+
 const { Module } = require("../main");
 const context = require("../core/context");
 const hatchery = require("../core/session/hatchery");
-const { isLocalSession, cleanNumber } = require("../core/session/terminal-login");
+const {
+  isLocalSession,
+  cleanNumber,
+} = require("../core/session/terminal-login");
 const { helpPrefix } = require("../core/plugins/registry");
 const { getString } = require("./utils/lang");
 const Lang = getString("hatch");
 
 const WIZARD_TTL_MS = 3 * 60 * 1000;
-// chat key -> { step: "confirm" | "method" | "number", at, action? }
 const wizards = new Map();
 
 const p = (text) => text.replaceAll("{p}", helpPrefix());
@@ -23,13 +29,18 @@ function wizardFor(m) {
   return wizards.get(key) || null;
 }
 
-const setWizard = (m, step, extra = {}) => wizards.set(wizardKey(m), { step, at: Date.now(), ...extra });
+const setWizard = (m, step, extra = {}) =>
+  wizards.set(wizardKey(m), { step, at: Date.now(), ...extra });
 const clearWizard = (m) => wizards.delete(wizardKey(m));
 
 function describeBot(bot, index) {
   const linked = bot.authState?.hasAccountId?.();
   const number = linked ? `+${bot.authState.getAccountId()}` : Lang.NOT_LINKED;
-  const status = bot.hatch ? Lang.LINKING : bot.isConnected ? Lang.ONLINE : Lang.OFFLINE;
+  const status = bot.hatch
+    ? Lang.LINKING
+    : bot.isConnected
+      ? Lang.ONLINE
+      : Lang.OFFLINE;
   const source = hatchery.isHatchedId(bot.sessionId)
     ? Lang.SRC_HATCHED
     : isLocalSession(bot.sessionId)
@@ -51,7 +62,10 @@ async function begin(m, method) {
   const manager = parent?.manager;
   if (!manager) return await m.sendReply(Lang.FAILED);
   if (hatchery.isHatching()) return await m.sendReply(p(Lang.BUSY));
-  if (method.type === "pairing" && hatchery.findBotByNumber(manager, method.number)) {
+  if (
+    method.type === "pairing" &&
+    hatchery.findBotByNumber(manager, method.number)
+  ) {
     return await m.sendReply(Lang.ALREADY_RUNNING.format(method.number));
   }
 
@@ -68,16 +82,25 @@ async function begin(m, method) {
     if (event === "qr") {
       qrCount++;
       const image = await hatchery.qrPng(data.qr);
-      const sent = await send({ image, caption: `${Lang.QR_CAPTION.format(qrCount)}\n\n${p(Lang.CANCEL_HINT)}` });
+      const sent = await send({
+        image,
+        caption: `${Lang.QR_CAPTION.format(qrCount)}\n\n${p(Lang.CANCEL_HINT)}`,
+      });
       await dropLastQr();
       lastQr = sent?.key || null;
     } else if (event === "code") {
-      await send({ text: `${Lang.CODE_INTRO.format(data.number)}\n\n${p(Lang.CANCEL_HINT)}` });
+      await send({
+        text: `${Lang.CODE_INTRO.format(data.number)}\n\n${p(Lang.CANCEL_HINT)}`,
+      });
       // alone in its own message so it copies cleanly
       await send({ text: data.code });
     } else if (event === "linked") {
       await dropLastQr();
-      await send({ text: p(Lang.LINKED.format(data.number)) + (data.saved ? "" : `\n\n${Lang.NOT_SAVED}`) });
+      await send({
+        text:
+          p(Lang.LINKED.format(data.number)) +
+          (data.saved ? "" : `\n\n${Lang.NOT_SAVED}`),
+      });
     } else if (event === "failed") {
       await dropLastQr();
       const text = {
@@ -103,7 +126,9 @@ async function list(m) {
   const manager = currentBot()?.manager;
   if (!manager) return await m.sendReply(Lang.FAILED);
   const lines = [...manager.bots.values()].map(describeBot);
-  return await m.sendReply(`${Lang.LIST_HEADER}\n\n${lines.join("\n")}\n\n${p(Lang.LIST_FOOTER)}`);
+  return await m.sendReply(
+    `${Lang.LIST_HEADER}\n\n${lines.join("\n")}\n\n${p(Lang.LIST_FOOTER)}`,
+  );
 }
 
 async function remove(m, arg) {
@@ -117,11 +142,18 @@ async function remove(m, arg) {
   const target =
     digits.length <= 3
       ? bots[parseInt(digits, 10) - 1]
-      : bots.find((b) => b.authState?.hasAccountId?.() && b.authState.getAccountId() === digits);
+      : bots.find(
+          (b) =>
+            b.authState?.hasAccountId?.() &&
+            b.authState.getAccountId() === digits,
+        );
   if (!target) return await m.sendReply(p(Lang.NO_SUCH_BOT));
-  if (!hatchery.isHatchedId(target.sessionId)) return await m.sendReply(Lang.NOT_HATCHED);
+  if (!hatchery.isHatchedId(target.sessionId))
+    return await m.sendReply(Lang.NOT_HATCHED);
 
-  const number = target.authState?.hasAccountId?.() ? target.authState.getAccountId() : null;
+  const number = target.authState?.hasAccountId?.()
+    ? target.authState.getAccountId()
+    : null;
   // removing the bot that is answering: reply while its socket is still up
   await m.sendReply(number ? Lang.REMOVED.format(number) : Lang.CANCELLED);
   await hatchery.removeHatched(manager, target);
@@ -137,25 +169,32 @@ Module(
   },
   async (m, match) => {
     // a hatched number may belong to someone else: only SESSION bots manage the fleet
-    if (hatchery.isHatchedId(currentBot()?.sessionId)) return await m.sendReply(Lang.MAIN_ONLY);
+    if (hatchery.isHatchedId(currentBot()?.sessionId))
+      return await m.sendReply(Lang.MAIN_ONLY);
     const arg = (match[1] || "").trim();
     const [sub, ...rest] = arg.split(/\s+/);
     const word = (sub || "").toLowerCase();
 
     if (word === "list") return await list(m);
-    if (word === "remove" || word === "del" || word === "delete") return await remove(m, rest.join(" "));
+    if (word === "remove" || word === "del" || word === "delete")
+      return await remove(m, rest.join(" "));
     if (word === "cancel" || word === "stop") {
       clearWizard(m);
       const stopped = await hatchery.cancelHatch();
-      return await m.sendReply(stopped ? Lang.CANCELLED : Lang.NOTHING_TO_CANCEL);
+      return await m.sendReply(
+        stopped ? Lang.CANCELLED : Lang.NOTHING_TO_CANCEL,
+      );
     }
 
     if (hatchery.isHatching()) return await m.sendReply(p(Lang.BUSY));
 
     let action;
-    const number = cleanNumber(word === "pair" || word === "code" ? rest.join("") : arg);
+    const number = cleanNumber(
+      word === "pair" || word === "code" ? rest.join("") : arg,
+    );
     if (word === "qr") action = { kind: "begin", method: { type: "qr" } };
-    else if ((word === "pair" || word === "code") && !number) action = { kind: "ask-number" };
+    else if ((word === "pair" || word === "code") && !number)
+      action = { kind: "ask-number" };
     else if (number) {
       if (!isPhoneNumber(number)) return await m.sendReply(Lang.BAD_NUMBER);
       action = { kind: "begin", method: { type: "pairing", number } };
@@ -168,7 +207,7 @@ Module(
       return await m.sendReply(p(Lang.GROUP_CONFIRM));
     }
     return await proceed(m, action);
-  }
+  },
 );
 
 async function proceed(m, action) {
@@ -184,7 +223,6 @@ async function proceed(m, action) {
   return await m.sendReply(Lang.MENU);
 }
 
-// the wizard's follow-up replies; anything that isn't an answer passes through untouched
 Module({ on: "text", fromMe: true }, async (m) => {
   if (!m.fromOwner || m.fromBot) return;
   const state = wizardFor(m);
@@ -198,7 +236,12 @@ Module({ on: "text", fromMe: true }, async (m) => {
   }
 
   if (state.step === "confirm") {
-    if (lower !== "yes" && lower !== "y" && lower !== Lang.YES_WORD.toLowerCase()) return;
+    if (
+      lower !== "yes" &&
+      lower !== "y" &&
+      lower !== Lang.YES_WORD.toLowerCase()
+    )
+      return;
     if (hatchery.isHatching()) {
       clearWizard(m);
       return await m.sendReply(p(Lang.BUSY));
@@ -219,7 +262,6 @@ Module({ on: "text", fromMe: true }, async (m) => {
   }
 
   if (state.step === "number") {
-    // only text made of phone-number characters counts as an answer
     if (!/^\+?[\d\s()-]+$/.test(text)) return;
     const number = cleanNumber(text);
     if (!isPhoneNumber(number)) return await m.sendReply(Lang.BAD_NUMBER);

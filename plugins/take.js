@@ -1,3 +1,8 @@
+// Copyright (C) 2021-2026 Sourav K (Twilight)
+//
+// Part of 𝐒𝐘𝐍𝐀𝐏𝐒𝐄-𝐗 모-MD, free software under version 3 of the GNU General Public
+// License with additional terms. See the LICENSE and NOTICE files.
+
 const {
   addExif,
   webp2mp4,
@@ -11,7 +16,10 @@ const { fetchPublicBuffer } = require("./utils/upload");
 const ffmpeg = require("fluent-ffmpeg");
 const webp = require("node-webpmux");
 const { runFfmpeg, loadBaileys } = require("../core/helpers");
-const { findStickerAudio: stickerAudioOf, sendStickerAudio } = require("../core/session/features/new-media");
+const {
+  findStickerAudio: stickerAudioOf,
+  sendStickerAudio,
+} = require("../core/session/features/new-media");
 const { Module } = require("../main");
 const { helpPrefix } = require("../core/plugins/registry");
 const { getString } = require("./utils/lang");
@@ -23,13 +31,17 @@ const DEFAULT_IMAGE = "https://i.ibb.co/s98DyMMq/NL-1.png";
 const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
 
 const removeFiles = (...files) =>
-  Promise.all(files.filter(Boolean).map((f) => fs.promises.unlink(f).catch(() => {})));
+  Promise.all(
+    files.filter(Boolean).map((f) => fs.promises.unlink(f).catch(() => {})),
+  );
 
-// a URL typed by a user is fetched only if it is a public https address, unless the owner typed it
 async function fetchImage(url, fromUser) {
   if (!fromUser) return await getBuffer(url);
   if (!/^https:\/\//i.test(url)) throw new Error(Lang.HTTPS_ONLY);
-  return await fetchPublicBuffer(url, { maxBytes: MAX_IMAGE_BYTES, timeout: 30000 });
+  return await fetchPublicBuffer(url, {
+    maxBytes: MAX_IMAGE_BYTES,
+    timeout: 30000,
+  });
 }
 
 Module(
@@ -55,7 +67,7 @@ Module(
           }
         : {
             author: config.STICKER_DATA.split(";")[1] || "LOID FORGER",
-            packname: config.STICKER_DATA.split(";")[0] || "Synapse-X",
+            packname: config.STICKER_DATA.split(";")[0] || "",
             categories: config.STICKER_DATA.split(";")[2] || "😂",
             android: "https://github.com/Davy7000/SYNAPSE-X/",
             ios: "https://github.com/Davy7000/SYNAPSE-X/",
@@ -66,10 +78,16 @@ Module(
         out = await addExif(file, exif);
         const audio = await stickerAudioOf(reply);
         if (audio) {
-          return await sendStickerAudio(m.client, m.jid, fs.readFileSync(out), audio.audioMessage, {
-            emojis: reply.data.message?.stickerMessage?.emojis,
-            quoted: m.quoted,
-          });
+          return await sendStickerAudio(
+            m.client,
+            m.jid,
+            fs.readFileSync(out),
+            audio.audioMessage,
+            {
+              emojis: reply.data.message?.stickerMessage?.emojis,
+              quoted: m.quoted,
+            },
+          );
         }
         return await m.client.sendMessage(
           m.jid,
@@ -88,9 +106,7 @@ Module(
         ? Lang.DEFAULT_AUDIO_DATA.format(DEFAULT_IMAGE)
         : config.AUDIO_DATA;
     if (usingDefault) {
-      await m.sendReply(
-        Lang.USING_DEFAULT.format(helpPrefix()),
-      );
+      await m.sendReply(Lang.USING_DEFAULT.format(helpPrefix()));
     }
     const spl = inf.split(";");
     let image;
@@ -98,7 +114,9 @@ Module(
       const botImage = config.BOT_INFO.split(";")[3];
       image = spl[2]
         ? await fetchImage(spl[2].trim(), Boolean(input) && !m.fromOwner)
-        : await getBuffer(!botImage || botImage === "default" ? DEFAULT_IMAGE : botImage);
+        : await getBuffer(
+            !botImage || botImage === "default" ? DEFAULT_IMAGE : botImage,
+          );
     } catch (e) {
       return await m.sendReply(Lang.THUMB_FAILED.format(e.message));
     }
@@ -109,7 +127,7 @@ Module(
         file,
         spl[0],
         spl[1] ? spl[1] : config.AUDIO_DATA.split(";")[1],
-        "𝐒𝐘𝐍𝐀𝐏𝐒𝐄-𝐗 모  Engine",
+        "𝐒𝐘𝐍𝐀𝐏𝐒𝐄-𝐗 모 Engine",
         image,
       );
     } finally {
@@ -134,16 +152,26 @@ async function isAnimatedWebp(file) {
   return img.hasAnim;
 }
 
-
-async function stickerAudioToMp4({ audioMessage, key }, animated, webpPath, out) {
+async function stickerAudioToMp4(
+  { audioMessage, key },
+  animated,
+  webpPath,
+  out,
+) {
   const { downloadMediaMessage } = await loadBaileys();
-  const audio = await downloadMediaMessage({ key, message: { audioMessage } }, "buffer", {});
+  const audio = await downloadMediaMessage(
+    { key, message: { audioMessage } },
+    "buffer",
+    {},
+  );
   await withTempFile("sticker-audio.ogg", async (audioPath) => {
     await fs.promises.writeFile(audioPath, audio);
     const secs =
       audioMessage.seconds ||
       (await new Promise((resolve, reject) =>
-        ffmpeg.ffprobe(audioPath, (err, data) => (err ? reject(err) : resolve(data.format.duration))),
+        ffmpeg.ffprobe(audioPath, (err, data) =>
+          err ? reject(err) : resolve(data.format.duration),
+        ),
       ));
     const mux = (video, inputOptions, videoOptions) =>
       runFfmpeg(
@@ -151,16 +179,26 @@ async function stickerAudioToMp4({ audioMessage, key }, animated, webpPath, out)
           .input(video)
           .inputOptions(inputOptions)
           .input(audioPath)
-          .outputOptions(["-map 0:v", "-map 1:a", ...videoOptions, "-c:a aac", `-t ${secs}`]),
+          .outputOptions([
+            "-map 0:v",
+            "-map 1:a",
+            ...videoOptions,
+            "-c:a aac",
+            `-t ${secs}`,
+          ]),
         out,
       );
     if (!animated) {
-      return mux(webpPath, ["-loop 1"], [
-        "-c:v libx264",
-        "-tune stillimage",
-        "-pix_fmt yuv420p",
-        "-vf scale=trunc(iw/2)*2:trunc(ih/2)*2",
-      ]);
+      return mux(
+        webpPath,
+        ["-loop 1"],
+        [
+          "-c:v libx264",
+          "-tune stillimage",
+          "-pix_fmt yuv420p",
+          "-vf scale=trunc(iw/2)*2:trunc(ih/2)*2",
+        ],
+      );
     }
     await withTempFile("sticker.mp4", async (video) => {
       await webp2mp4(webpPath, video);
@@ -177,13 +215,13 @@ Module(
   },
   async (m, t) => {
     const reply = m.reply_message;
-    if (!reply?.sticker)
-      return await m.sendReply(Lang.NEED_ANIMATED);
+    if (!reply?.sticker) return await m.sendReply(Lang.NEED_ANIMATED);
     const q = await reply.download();
     try {
       await withTempFile("mp4.mp4", async (out) => {
         const audio = await stickerAudioOf(reply);
-        if (audio) await stickerAudioToMp4(audio, await isAnimatedWebp(q), q, out);
+        if (audio)
+          await stickerAudioToMp4(audio, await isAnimatedWebp(q), q, out);
         else await webp2mp4(q, out);
         await m.client.sendMessage(
           m.jid,
@@ -210,12 +248,12 @@ Module(
     const reply = m.reply_message;
     const isImage = reply?.image || reply?.sticker;
     if (!isImage && !reply?.video && !reply?.document && !reply?.audio)
-      return await m.sendReply(
-        Lang.URL_NEED_REPLY,
-      );
+      return await m.sendReply(Lang.URL_NEED_REPLY);
     const file = await reply.download();
     try {
-      const result = isImage ? await uploadToImgbb(file) : await uploadToCatbox(file);
+      const result = isImage
+        ? await uploadToImgbb(file)
+        : await uploadToCatbox(file);
       if (!result?.url) throw new Error(result?.error || "no link returned");
       return await m.sendReply(result.url);
     } catch (e) {

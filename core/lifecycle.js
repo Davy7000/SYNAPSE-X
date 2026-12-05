@@ -1,4 +1,8 @@
-// signal handling, graceful shutdown, and last-resort error handlers
+// Copyright (C) 2021-2026 Sourav K (Twilight)
+//
+// Part of 𝐒𝐘𝐍𝐀𝐏𝐒𝐄-𝐗 모-MD, free software under version 3 of the GNU General Public
+// License with additional terms. See the LICENSE and NOTICE files.
+
 const { logger } = require("../config");
 
 const shutdownTasks = [];
@@ -39,10 +43,18 @@ function withTimeout(promise, ms) {
   return Promise.race([promise, timeout]).finally(() => clearTimeout(timer));
 }
 
-const SUPERVISOR_ENV = ["pm_id", "KOYEB_SERVICE_ID", "RENDER_SERVICE_ID", "RAILWAY_SERVICE_ID", "DYNO"];
+const SUPERVISOR_ENV = [
+  "pm_id",
+  "KOYEB_SERVICE_ID",
+  "RENDER_SERVICE_ID",
+  "RAILWAY_SERVICE_ID",
+  "DYNO",
+];
 
 function isSupervised(env = process.env) {
-  return SUPERVISOR_ENV.some((key) => env[key] !== undefined && env[key] !== "");
+  return SUPERVISOR_ENV.some(
+    (key) => env[key] !== undefined && env[key] !== "",
+  );
 }
 
 let restarting = null;
@@ -63,14 +75,20 @@ function restart(
       await withTimeout(shutdown(reason), shutdownTimeoutMs);
       let code = 0;
       if (!isSupervised(env) && env.SELF_RESTART !== "true") {
-        console.log("Exiting. Start the bot again (or set SELF_RESTART=true to restart in place).");
+        console.log(
+          "Exiting. Start the bot again (or set SELF_RESTART=true to restart in place).",
+        );
       } else if (!isSupervised(env)) {
         try {
-          const child = spawn(process.execPath, [...process.execArgv, ...process.argv.slice(1)], {
-            detached: true,
-            stdio: "inherit",
-            env,
-          });
+          const child = spawn(
+            process.execPath,
+            [...process.execArgv, ...process.argv.slice(1)],
+            {
+              detached: true,
+              stdio: "inherit",
+              env,
+            },
+          );
           child?.unref?.();
         } catch (err) {
           logger.error({ err }, "Could not start a new process, exiting");
@@ -95,7 +113,10 @@ function handleUnhandledRejection(reason) {
   console.error("[unhandledRejection]", reason?.stack || reason);
 }
 
-function install({ exit = (code) => process.exit(code), shutdownTimeoutMs = 10000 } = {}) {
+function install({
+  exit = (code) => process.exit(code),
+  shutdownTimeoutMs = 10000,
+} = {}) {
   if (installed) return;
   installed = true;
 
@@ -110,8 +131,18 @@ function install({ exit = (code) => process.exit(code), shutdownTimeoutMs = 1000
   process.on("uncaughtException", (err) => {
     console.error("[uncaughtException]", err?.stack || err);
     logger.fatal({ err }, "Uncaught exception");
-    withTimeout(shutdown("uncaughtException"), shutdownTimeoutMs).finally(() => exit(1));
+    withTimeout(shutdown("uncaughtException"), shutdownTimeoutMs).finally(() =>
+      exit(1),
+    );
   });
 }
 
-module.exports = { install, shutdown, restart, isSupervised, onShutdown, stats, handleUnhandledRejection };
+module.exports = {
+  install,
+  shutdown,
+  restart,
+  isSupervised,
+  onShutdown,
+  stats,
+  handleUnhandledRejection,
+};

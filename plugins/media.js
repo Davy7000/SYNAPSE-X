@@ -1,3 +1,8 @@
+// Copyright (C) 2021-2026 Sourav K (Twilight)
+//
+// Part of 𝐒𝐘𝐍𝐀𝐏𝐒𝐄-𝐗 모-MD, free software under version 3 of the GNU General Public
+// License with additional terms. See the LICENSE and NOTICE files.
+
 const { Module } = require("../main");
 const fs = require("fs");
 const path = require("path");
@@ -29,7 +34,6 @@ const exists = (file) =>
     () => false,
   );
 
-// copies the replied media into a staging folder
 const stageReply = (reply, target) =>
   withDownload(reply, (file) => fs.promises.copyFile(file, target));
 
@@ -86,9 +90,7 @@ Module(
       return await message.send(Lang.NEED_AUDIO);
 
     try {
-      const processingMsg = await message.sendReply(
-        Lang.BLACK_PROCESSING,
-      );
+      const processingMsg = await message.sendReply(Lang.BLACK_PROCESSING);
       await withDownload(message.reply_message, (audioFile) =>
         withTempFile("black.mp4", async (outputPath) => {
           await runFfmpeg(
@@ -115,11 +117,7 @@ Module(
           await message.send(fs.readFileSync(outputPath), "video");
         }),
       );
-      await message.edit(
-        Lang.BLACK_DONE,
-        message.jid,
-        processingMsg.key,
-      );
+      await message.edit(Lang.BLACK_DONE, message.jid, processingMsg.key);
     } catch (error) {
       console.error("Black video creation error:", error);
       await message.send(Lang.BLACK_FAILED);
@@ -133,7 +131,10 @@ Module(
     use: "edit",
   },
   async (message, match) => {
-    const dir = await stagingDir("avmix", accountKey(message.jid, message.sender));
+    const dir = await stagingDir(
+      "avmix",
+      accountKey(message.jid, message.sender),
+    );
     const audioPath = path.join(dir, "audio.mp3");
     const videoPath = path.join(dir, "video.mp4");
     const reply = message.reply_message;
@@ -167,7 +168,10 @@ Module(
     use: "edit",
   },
   async (message, match) => {
-    const dir = await stagingDir("vmix", accountKey(message.jid, message.sender));
+    const dir = await stagingDir(
+      "vmix",
+      accountKey(message.jid, message.sender),
+    );
     const files = await fs.promises.readdir(dir);
     const reply = message.reply_message;
     if ((!reply && files.length < 2) || (reply && !reply.video))
@@ -178,9 +182,7 @@ Module(
     }
     if (reply?.video && files.length === 1) {
       await stageReply(reply, path.join(dir, "video2.mp4"));
-      return await message.sendReply(
-        Lang.VMIX_ADDED_2.format(helpPrefix()),
-      );
+      return await message.sendReply(Lang.VMIX_ADDED_2.format(helpPrefix()));
     }
     if (files.length !== 2) return;
     await message.sendReply(Lang.VMIX_MERGING);
@@ -245,10 +247,8 @@ Module(
     if (!message.reply_message || !message.reply_message.video)
       return await message.sendReply(Lang.NEED_VIDEO);
     const fps = parseInt(match[1], 10);
-    if (Number.isNaN(fps) || fps <= 10)
-      return await message.send(Lang.FPS_LOW);
-    if (fps >= 500)
-      return await message.send(Lang.FPS_HIGH);
+    if (Number.isNaN(fps) || fps <= 10) return await message.send(Lang.FPS_LOW);
+    if (fps >= 500) return await message.send(Lang.FPS_HIGH);
     await withDownload(message.reply_message, async (savedFile) => {
       const limit = await interpolationLimit(savedFile);
       if (limit) return await message.sendReply(limit);
@@ -281,9 +281,7 @@ Module(
     if (!message.reply_message?.audio)
       return await message.sendReply(Lang.NEED_MUSIC);
     if (message.reply_message.duration > 60)
-      return await message.send(
-        Lang.AUDIO_TOO_LONG.format(helpPrefix()),
-      );
+      return await message.send(Lang.AUDIO_TOO_LONG.format(helpPrefix()));
     var audio = await message.reply_message.download("buffer");
     var data = await findMusic(audio);
     if (!data) return await message.sendReply(Lang.NO_MATCH);
@@ -303,7 +301,9 @@ Module(
         data.genres?.map((e) => e.name + " "),
         data.label,
         "spotify" in external ? Lang.AVAILABLE : Lang.UNAVAILABLE,
-        "youtube" in external ? "https://youtu.be/" + external.youtube.vid : Lang.UNAVAILABLE
+        "youtube" in external
+          ? "https://youtu.be/" + external.youtube.vid
+          : Lang.UNAVAILABLE,
       ),
     };
     await message.client.sendMessage(message.jid, Message);
@@ -327,9 +327,7 @@ Module(
   },
   async (message, match) => {
     if (!match[1] || !message.reply_message || !message.reply_message.video)
-      return await message.sendReply(
-        Lang.ROTATE_NEED.format(helpPrefix()),
-      );
+      return await message.sendReply(Lang.ROTATE_NEED.format(helpPrefix()));
     var angle = "1";
     if (match[1] === "left") angle = "2";
     if (match[1] === "flip") angle = "3";

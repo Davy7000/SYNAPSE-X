@@ -1,3 +1,8 @@
+// Copyright (C) 2021-2026 Sourav K (Twilight)
+//
+// Part of 𝐒𝐘𝐍𝐀𝐏𝐒𝐄-𝐗 모-MD, free software under version 3 of the GNU General Public
+// License with additional terms. See the LICENSE and NOTICE files.
+
 const {
   isAdmin,
   isFake,
@@ -9,6 +14,7 @@ const {
   welcome,
   goodbye,
   groupAdminGuard,
+  kickMember,
 } = require("./utils");
 const { automute, autounmute, stickcmd } = require("./utils/db/schedulers");
 const {
@@ -25,7 +31,8 @@ async function isSuperAdmin(message, user = message.client.user.id) {
 const { Module } = require("../main");
 const config = require("../config");
 const { helpPrefix } = require("../core/plugins/registry");
-const { isBot } = require("../core/identity");
+const { getGroupName } = require("../core/store");
+const { isBot, adminAccessFor } = require("../core/identity");
 const { isSudo } = require("../core/sudo");
 const { getString } = require("./utils/lang");
 const Lang = getString("group_updates");
@@ -63,9 +70,7 @@ Module(
   },
   async (message, match) => {
     if (!match[1] || !message.reply_message || !message.reply_message.sticker)
-      return await message.sendReply(
-        Lang.STICKCMD_NEED.format(helpPrefix())
-      );
+      return await message.sendReply(Lang.STICKCMD_NEED.format(helpPrefix()));
     try {
       await stickcmd.set(match[1], await extractData(message));
     } catch {
@@ -78,9 +83,9 @@ Module(
       },
       {
         quoted: message.quoted,
-      }
+      },
     );
-  }
+  },
 );
 
 Module(
@@ -102,32 +107,23 @@ Module(
           },
           {
             quoted: message.quoted,
-          }
+          },
         );
       if (!deleted && match[1]) {
         var delete_again = await stickcmd.delete(match[1], "command");
         if (delete_again)
-          return await message.sendReply(
-            Lang.UNSTICKED_CMD.format(match[1])
-          );
-        if (!delete_again)
-          return await message.sendReply(Lang.NO_STICKER_CMD);
+          return await message.sendReply(Lang.UNSTICKED_CMD.format(match[1]));
+        if (!delete_again) return await message.sendReply(Lang.NO_STICKER_CMD);
       }
-      if (!deleted && !match[1])
-        return await message.send(Lang.NO_STICKER);
+      if (!deleted && !match[1]) return await message.send(Lang.NO_STICKER);
     } else if (match[1] && !message.reply_message) {
       let deleted = await stickcmd.delete(match[1], "command");
       if (deleted)
-        return await message.sendReply(
-          Lang.UNSTICKED_CMD_OK.format(match[1])
-        );
-      if (!deleted)
-        return await message.sendReply(Lang.NO_CMD);
+        return await message.sendReply(Lang.UNSTICKED_CMD_OK.format(match[1]));
+      if (!deleted) return await message.sendReply(Lang.NO_CMD);
     } else
-      return await message.sendReply(
-        Lang.UNSTICK_NEED.format(helpPrefix())
-      );
-  }
+      return await message.sendReply(Lang.UNSTICK_NEED.format(helpPrefix()));
+  },
 );
 
 Module(
@@ -142,12 +138,13 @@ Module(
     var commands = all.map((element) => element.dataValues.command);
     var msg = commands.join("_\n_");
     await message.sendReply(Lang.STICKIFIED.format(msg));
-  }
+  },
 );
 
 Module(
   {
     pattern: "automute ?(.*)",
+    adminOnly: true,
     fromMe: false,
     warn: Lang.IST_WARN,
     use: "group",
@@ -157,29 +154,28 @@ Module(
     const input = match[1]?.trim().toLowerCase();
     if (!input)
       return await message.sendReply(
-        Lang.AUTOMUTE_FORMAT.replaceAll("{p}", helpPrefix())
+        Lang.AUTOMUTE_FORMAT.replaceAll("{p}", helpPrefix()),
       );
     if (input === "off") {
       await automute.delete(message.jid);
-      return await message.sendReply(
-        Lang.AUTOMUTE_OFF
-      );
+      return await message.sendReply(Lang.AUTOMUTE_OFF);
     }
     const time = parseTime(input);
     if (!time)
       return await message.sendReply(
-        Lang.AUTOMUTE_BAD_TIME.replaceAll("{p}", helpPrefix())
+        Lang.AUTOMUTE_BAD_TIME.replaceAll("{p}", helpPrefix()),
       );
     var admin = await isAdmin(message);
     if (!admin) return await message.sendReply(Lang.NOT_ADMIN);
     await automute.set(message.jid, time);
     await message.sendReply(Lang.AUTOMUTE_SET.format(tConvert(time)));
-  }
+  },
 );
 
 Module(
   {
     pattern: "autounmute ?(.*)",
+    adminOnly: true,
     fromMe: false,
     warn: Lang.IST_WARN,
     use: "group",
@@ -189,36 +185,35 @@ Module(
     const input = match[1]?.trim().toLowerCase();
     if (!input)
       return await message.sendReply(
-        Lang.AUTOUNMUTE_FORMAT.replaceAll("{p}", helpPrefix())
+        Lang.AUTOUNMUTE_FORMAT.replaceAll("{p}", helpPrefix()),
       );
     if (input === "off") {
       await autounmute.delete(message.jid);
-      return await message.sendReply(
-        Lang.AUTOUNMUTE_OFF
-      );
+      return await message.sendReply(Lang.AUTOUNMUTE_OFF);
     }
     const time = parseTime(input);
     if (!time)
       return await message.sendReply(
-        Lang.AUTOUNMUTE_BAD_TIME.replaceAll("{p}", helpPrefix())
+        Lang.AUTOUNMUTE_BAD_TIME.replaceAll("{p}", helpPrefix()),
       );
     var admin = await isAdmin(message);
     if (!admin) return await message.sendReply(Lang.NOT_ADMIN_BOLD);
     await autounmute.set(message.jid, time);
     await message.sendReply(Lang.AUTOUNMUTE_SET.format(tConvert(time)));
-  }
+  },
 );
 
 Module(
   {
     pattern: "getmute ?(.*)",
+    adminOnly: true,
     fromMe: false,
     use: "group",
   },
   async (message, match) => {
     const adminAccess =
       message.isGroup &&
-      config.ADMIN_ACCESS &&
+      adminAccessFor(message.jid) &&
       (await isAdmin(message, message.sender));
     if (!message.fromOwner && !adminAccess) return;
     let mute = await automute.get();
@@ -227,20 +222,24 @@ Module(
     let msg = "";
     for (const [index, row] of mute.entries()) {
       const temp = unmute.find((element) => element.chat === row.chat);
-      let subject = Lang.UNKNOWN_GROUP;
-      try {
-        subject = (await message.client.groupMetadata(row.chat)).subject;
-      } catch {}
-      msg += Lang.MUTE_ITEM.format(index + 1, subject, tConvert(row.time), tConvert(temp?.time || Lang.NOT_SET));
+      const subject =
+        (await getGroupName(message.client, row.chat)) || Lang.UNKNOWN_GROUP;
+      msg += Lang.MUTE_ITEM.format(
+        index + 1,
+        subject,
+        tConvert(row.time),
+        tConvert(temp?.time || Lang.NOT_SET),
+      );
     }
     if (!msg) return await message.sendReply(Lang.NO_MUTES);
     await message.sendReply(Lang.MUTES_HEADER + msg);
-  }
+  },
 );
 
 Module(
   {
     pattern: "antifake ?(.*)",
+    adminOnly: true,
     fromMe: false,
     use: "group",
   },
@@ -255,7 +254,7 @@ Module(
     }
     if (input === "allow") {
       return await message.sendReply(
-        Lang.ANTIFAKE_ALLOWED.format(config.ALLOWED)
+        Lang.ANTIFAKE_ALLOWED.format(config.ALLOWED),
       );
     }
     if (input === "off") {
@@ -263,10 +262,8 @@ Module(
       return await message.sendReply(Lang.ANTIFAKE_OFF);
     }
     const prefix = helpPrefix();
-    await message.sendReply(
-      Lang.ANTIFAKE_HELP.replaceAll("{p}", prefix)
-    );
-  }
+    await message.sendReply(Lang.ANTIFAKE_HELP.replaceAll("{p}", prefix));
+  },
 );
 
 Module(
@@ -276,7 +273,7 @@ Module(
   },
   async (message, match) => {
     const { action, jid, client } = message;
-    const target = message.participant?.[0];
+    const targets = message.participant || [];
     const listed = async (store) =>
       (await store.get()).some((data) => data.jid === jid);
     const adminJids = async () =>
@@ -284,34 +281,42 @@ Module(
         .filter((v) => v.admin !== null)
         .map((x) => x.id.replace("c.us", "s.whatsapp.net"));
 
-    if ((action === "promote" || action === "demote") && message.from && target) {
+    if (
+      (action === "promote" || action === "demote") &&
+      message.from &&
+      targets.length
+    ) {
       const byBot = isBot(message.from, client);
       if (!byBot && (await listed(pdm))) {
-        const mentions = await adminJids();
-        if (action === "demote") mentions.push(target.id);
-        await client.sendMessage(jid, {
-          text: (action === "promote" ? Lang.PROMOTE_DETECTED : Lang.DEMOTE_DETECTED).format(
-            message.from.split("@")[0],
-            target.id.split("@")[0]
-          ),
-          mentions,
-        });
+        const admins = await adminJids();
+        for (const target of targets) {
+          const mentions = [...admins];
+          if (action === "demote") mentions.push(target.id);
+          await client.sendMessage(jid, {
+            text: (action === "promote"
+              ? Lang.PROMOTE_DETECTED
+              : Lang.DEMOTE_DETECTED
+            ).format(message.from.split("@")[0], target.id.split("@")[0]),
+            mentions,
+          });
+        }
       }
       const exempt = byBot || isSudo(message.from);
       if (action === "promote" && (await listed(antipromote))) {
-        if (
-          exempt ||
-          isBot(target.id, client) ||
-          (await isSuperAdmin(message, message.from))
-        )
-          return;
+        if (exempt || (await isSuperAdmin(message, message.from))) return;
+        const revert = targets.filter((target) => !isBot(target.id, client));
+        if (!revert.length) return;
         if (!(await isAdmin(message))) return;
         await client.groupParticipantsUpdate(jid, [message.from], "demote");
-        return await client.groupParticipantsUpdate(jid, [target.id], "demote");
+        return await client.groupParticipantsUpdate(
+          jid,
+          revert.map((target) => target.id),
+          "demote",
+        );
       }
       if (action === "demote" && (await listed(antidemote))) {
         if (exempt || (await isSuperAdmin(message, message.from))) return;
-        if (isBot(target.id, client)) {
+        if (targets.some((target) => isBot(target.id, client))) {
           return await client.sendMessage(jid, {
             text: Lang.BOT_DEMOTED.format(message.from.split("@")[0]),
             mentions: await adminJids(),
@@ -319,18 +324,29 @@ Module(
         }
         if (!(await isAdmin(message))) return;
         await client.groupParticipantsUpdate(jid, [message.from], "demote");
-        return await client.groupParticipantsUpdate(jid, [target.id], "promote");
+        return await client.groupParticipantsUpdate(
+          jid,
+          targets.map((target) => target.id),
+          "promote",
+        );
       }
     }
 
-    if (action === "add" && target && (await listed(antifake))) {
-      const phone =
-        target.phoneNumber ||
-        (target.id.endsWith("@s.whatsapp.net") ? target.id : "");
-      const number = phone.split("@")[0].split(":")[0];
-      if (number && isFake(number, (config.ALLOWED || "").split(","))) {
+    let greeted = message.participant;
+    if (action === "add" && targets.length && (await listed(antifake))) {
+      const allowed = (config.ALLOWED || "").split(",");
+      const fakes = targets.filter((target) => {
+        const phone =
+          target.phoneNumber ||
+          (target.id.endsWith("@s.whatsapp.net") ? target.id : "");
+        const number = phone.split("@")[0].split(":")[0];
+        return number && isFake(number, allowed);
+      });
+      if (fakes.length) {
         if (!(await isAdmin(message))) return;
-        return await client.groupParticipantsUpdate(jid, [target.id], "remove");
+        for (const fake of fakes) await kickMember(client, jid, fake.id);
+        greeted = targets.filter((target) => !fakes.includes(target));
+        if (!greeted.length) return;
       }
     }
 
@@ -341,7 +357,7 @@ Module(
           const parsedMessage = await parseWelcomeMessage(
             welcomeData.message,
             message,
-            message.participant
+            greeted,
           );
           if (parsedMessage) {
             await sendWelcomeMessage(message, parsedMessage);
@@ -359,7 +375,7 @@ Module(
           const parsedMessage = await parseWelcomeMessage(
             goodbyeData.message,
             message,
-            message.participant
+            message.participant,
           );
           if (parsedMessage) {
             await sendWelcomeMessage(message, parsedMessage);
@@ -369,5 +385,5 @@ Module(
         }
       }
     }
-  }
+  },
 );

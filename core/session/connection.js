@@ -1,3 +1,8 @@
+// Copyright (C) 2021-2026 Sourav K (Twilight)
+//
+// Part of 𝐒𝐘𝐍𝐀𝐏𝐒𝐄-𝐗 모-MD, free software under version 3 of the GNU General Public
+// License with additional terms. See the LICENSE and NOTICE files.
+
 const qrcode = require("qrcode-terminal");
 const config = require("../../config");
 const { logger } = config;
@@ -10,6 +15,10 @@ const { sendStartMessage } = require("./start-message");
 const { handlePairing, isLocalSession } = require("./terminal-login");
 const { isHatchedId, forgetHatched, removeHatched } = require("./hatchery");
 
+const isBanned = (statusCode, error) =>
+  statusCode === bindings.DisconnectReason.forbidden &&
+  error?.data?.reason === "403";
+
 async function handleConnectionUpdate(bot, update) {
   const { connection, lastDisconnect, qr } = update;
   const pairing = Boolean(qr) && (await handlePairing(bot, bot.sock));
@@ -20,9 +29,7 @@ async function handleConnectionUpdate(bot, update) {
       { session: bot.sessionId },
       `QR code received, generating terminal QR...`,
     );
-    console.log(
-      `\n🔗 [${bot.sessionId}] Scan this QR code with WhatsApp:`,
-    );
+    console.log(`\n🔗 [${bot.sessionId}] Scan this QR code with WhatsApp:`);
     console.log(`┌${"─".repeat(50)}┐`);
     qrcode.generate(qr, { small: true }, (qrcode) => {
       const lines = qrcode.split("\n");
@@ -31,16 +38,17 @@ async function handleConnectionUpdate(bot, update) {
       });
     });
     console.log(`└${"─".repeat(50)}┘`);
-    console.log(
-      `📱 Open WhatsApp → Settings → Linked Devices → Link a Device`,
-    );
+    console.log(`📱 Open WhatsApp → Settings → Linked Devices → Link a Device`);
     console.log(`⏰ QR code expires in 20 seconds. Get ready to scan!\n`);
   }
   const sessionLogger = logger.child({ session: bot.sessionId });
 
   if (connection === "close") {
     const statusCode = lastDisconnect?.error?.output?.statusCode;
-    const shouldReconnect = statusCode !== bindings.DisconnectReason.loggedOut;
+    const banned = isBanned(statusCode, lastDisconnect?.error);
+    const sessionGone =
+      banned || statusCode === bindings.DisconnectReason.loggedOut;
+    const shouldReconnect = !sessionGone;
     sessionLogger.info(
       { status: statusCode, reconnect: shouldReconnect },
       `Connection closed.`,
@@ -53,12 +61,17 @@ async function handleConnectionUpdate(bot, update) {
 
     if (bot.hatch?.onClose && (await bot.hatch.onClose(statusCode))) return;
 
-    if (statusCode === bindings.DisconnectReason.loggedOut) {
+    if (sessionGone) {
       bot.loggedOut = true;
-      bot.stopReason = "logged_out";
+      bot.stopReason = banned ? "banned" : "logged_out";
       sessionLogger.error(
         `Logged out. Please delete session data and rescan QR.`,
       );
+      if (banned) {
+        console.log(
+          `⛔ [${bot.sessionId}] WhatsApp refused this account (403), most likely a ban.`,
+        );
+      }
       console.log(
         isHatchedId(bot.sessionId)
           ? `❌ [${bot.sessionId}] HATCHED BOT LOGGED OUT. Link it again with the hatch command.`
@@ -95,16 +108,18 @@ async function handleConnectionUpdate(bot, update) {
       const number = bot.authState?.getAccountId?.();
       try {
         await removeHatched(bot.manager, bot);
-        console.log(`- 🚪 [${bot.sessionId}] Hatched bot +${number} logged out (LOGOUT_HATCHED).`);
+        console.log(
+          `- 🚪 [${bot.sessionId}] Hatched bot +${number} logged out (LOGOUT_HATCHED).`,
+        );
       } catch (error) {
-        logger.error({ session: bot.sessionId, err: error }, `Failed to log out hatched bot`);
+        logger.error(
+          { session: bot.sessionId, err: error },
+          `Failed to log out hatched bot`,
+        );
       }
       return;
     }
-    sessionLogger.info(
-      { botId: bot.sock.user?.id },
-      `Connection established.`,
-    );
+    sessionLogger.info({ botId: bot.sock.user?.id }, `Connection established.`);
     bot.isConnected = true;
     bot.lastOpenAt = Date.now();
     bot.stopReason = null;
@@ -135,23 +150,18 @@ async function handleConnectionUpdate(bot, update) {
           bot.sock.user?.id.split(":")[0]
         }`,
       );
-      if (!config.DISABLE_START_MESSAGE) {
-        try {
-          await sendStartMessage(bot.sock);
-          bot.initialConnectMessageSent = true;
-          sessionLogger.info(`Initial start message sent`);
-        } catch (error) {
-          logger.error(
-            { session: bot.sessionId, err: error },
-            `Failed to send start message`,
-          );
-        }
+      try {
+        await sendStartMessage(bot.sock);
+        sessionLogger.info(`Initial start message sent`);
+      } catch (error) {
+        logger.error(
+          { session: bot.sessionId, err: error },
+          `Failed to send start message`,
+        );
       }
       bot.initialConnectMessageSent = true;
     } else {
-      sessionLogger.debug(
-        `Reconnection successful, skipping start message.`,
-      );
+      sessionLogger.debug(`Reconnection successful, skipping start message.`);
     }
 
     try {

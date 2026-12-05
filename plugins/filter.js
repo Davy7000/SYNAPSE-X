@@ -1,5 +1,11 @@
+// Copyright (C) 2021-2026 Sourav K (Twilight)
+//
+// Part of 𝐒𝐘𝐍𝐀𝐏𝐒𝐄-𝐗 모-MD, free software under version 3 of the GNU General Public
+// License with additional terms. See the LICENSE and NOTICE files.
+
 const { Module } = require("../main");
 const config = require("../config");
+const { adminAccessFor } = require("../core/identity");
 const { isAdmin, filter } = require("./utils");
 
 const { helpPrefix } = require("../core/plugins/registry");
@@ -25,8 +31,8 @@ async function mayManage(message) {
   if (message.fromOwner) return true;
   return Boolean(
     message.isGroup &&
-      config.ADMIN_ACCESS &&
-      (await isAdmin(message, message.sender))
+    adminAccessFor(message.jid) &&
+    (await isAdmin(message, message.sender)),
   );
 }
 
@@ -38,15 +44,12 @@ async function ownerForScope(message, scope) {
 
 async function showMenu(message) {
   const p = helpPrefix();
-  return await message.sendReply(
-    Lang.MENU.replaceAll("{p}", p)
-  );
+  return await message.sendReply(Lang.MENU.replaceAll("{p}", p));
 }
 
 async function showHelp(message) {
   const p = helpPrefix();
-  const helpText =
-    Lang.HELP.replaceAll("{p}", p);
+  const helpText = Lang.HELP.replaceAll("{p}", p);
 
   await message.sendReply(helpText);
 }
@@ -54,9 +57,7 @@ async function showHelp(message) {
 async function createFilter(message, input) {
   const parts = input.split("|").map((p) => p.trim());
   if (parts.length < 2) {
-    return await message.sendReply(
-      Lang.FORMAT
-    );
+    return await message.sendReply(Lang.FORMAT);
   }
 
   const trigger = parts[0];
@@ -69,9 +70,7 @@ async function createFilter(message, input) {
   }
 
   if (!SCOPES.includes(scope)) {
-    return await message.sendReply(
-      Lang.BAD_SCOPE
-    );
+    return await message.sendReply(Lang.BAD_SCOPE);
   }
   if (!(await ownerForScope(message, scope))) return;
 
@@ -87,7 +86,7 @@ async function createFilter(message, input) {
       message.jid,
       scope,
       message.sender,
-      filterOptions
+      filterOptions,
     );
 
     const scopeText = {
@@ -102,7 +101,7 @@ async function createFilter(message, input) {
     const optionsStr = optionsText.length ? ` (${optionsText.join(", ")})` : "";
 
     await message.sendReply(
-      Lang.CREATED.format(trigger, response, scopeText, optionsStr)
+      Lang.CREATED.format(trigger, response, scopeText, optionsStr),
     );
   } catch (error) {
     console.error("Filter creation error:", error);
@@ -147,7 +146,7 @@ async function listFilters(message, scopeArg) {
         optionsStr,
         f.response.substring(0, 50) + (f.response.length > 50 ? "..." : ""),
         f.scope,
-        f.enabled ? "" : Lang.LIST_DISABLED
+        f.enabled ? "" : Lang.LIST_DISABLED,
       );
     });
 
@@ -160,9 +159,7 @@ async function listFilters(message, scopeArg) {
 
 async function deleteFilter(message, input) {
   if (!input) {
-    return await message.sendReply(
-      Lang.DEL_NEED.format(helpPrefix())
-    );
+    return await message.sendReply(Lang.DEL_NEED.format(helpPrefix()));
   }
 
   const { trigger, scope } = parseTriggerAndScope(input);
@@ -184,21 +181,18 @@ async function deleteFilter(message, input) {
 
 async function toggleFilter(message, input) {
   if (!input) {
-    return await message.sendReply(
-      Lang.TOGGLE_NEED.format(helpPrefix())
-    );
+    return await message.sendReply(Lang.TOGGLE_NEED.format(helpPrefix()));
   }
 
   const { trigger, scope } = parseTriggerAndScope(input);
   if (!(await ownerForScope(message, scope))) return;
 
   try {
-    // flips the stored state, including re-enabling a disabled filter
     const toggled = await filter.toggle(trigger, message.jid, scope);
 
     if (toggled) {
       await message.sendReply(
-        (toggled.enabled ? Lang.ENABLED : Lang.DISABLED).format(trigger)
+        (toggled.enabled ? Lang.ENABLED : Lang.DISABLED).format(trigger),
       );
     } else {
       await message.sendReply(Lang.NOT_FOUND.format(trigger));
@@ -211,9 +205,7 @@ async function toggleFilter(message, input) {
 
 async function testFilter(message, testText) {
   if (!testText) {
-    return await message.sendReply(
-      Lang.TEST_NEED.format(helpPrefix())
-    );
+    return await message.sendReply(Lang.TEST_NEED.format(helpPrefix()));
   }
 
   try {
@@ -226,13 +218,13 @@ async function testFilter(message, testText) {
           matchedFilter.response,
           matchedFilter.scope,
           matchedFilter.exactMatch ? Lang.OPT_EXACT_SHORT : "",
-          matchedFilter.caseSensitive ? Lang.CASE_SENSITIVE : Lang.CASE_INSENSITIVE
-        )
+          matchedFilter.caseSensitive
+            ? Lang.CASE_SENSITIVE
+            : Lang.CASE_INSENSITIVE,
+        ),
       );
     } else {
-      await message.sendReply(
-        Lang.NO_MATCH.format(testText)
-      );
+      await message.sendReply(Lang.NO_MATCH.format(testText));
     }
   } catch (error) {
     console.error("Filter test error:", error);
@@ -243,6 +235,7 @@ async function testFilter(message, testText) {
 Module(
   {
     pattern: "filter(s|help)?(?:\\s+(.*))?$",
+    adminOnly: true,
     fromMe: false,
     desc: Lang.DESC,
     usage: Lang.USAGE,
@@ -269,12 +262,13 @@ Module(
     }
 
     return await createFilter(message, input);
-  }
+  },
 );
 
 Module(
   {
     pattern: "delfilter ?(.*)",
+    adminOnly: true,
     fromMe: false,
     desc: Lang.DEL_DESC,
     usage: ".delfilter trigger\n.delfilter trigger global",
@@ -283,12 +277,13 @@ Module(
   async (message, match) => {
     if (!(await mayManage(message))) return;
     await deleteFilter(message, match[1]?.trim());
-  }
+  },
 );
 
 Module(
   {
     pattern: "testfilter ?(.*)",
+    adminOnly: true,
     fromMe: false,
     desc: Lang.TEST_DESC,
     usage: ".testfilter hello world",
@@ -297,5 +292,5 @@ Module(
   async (message, match) => {
     if (!(await mayManage(message))) return;
     await testFilter(message, match[1]?.trim());
-  }
+  },
 );

@@ -1,13 +1,26 @@
+// Copyright (C) 2021-2026 Sourav K (Twilight)
+//
+// Part of 𝐒𝐘𝐍𝐀𝐏𝐒𝐄-𝐗 모-MD, free software under version 3 of the GNU General Public
+// License with additional terms. See the LICENSE and NOTICE files.
+
 const { logger } = require("../../config");
 const config = require("../../config");
 const { CustomAuthState } = require("../auth");
 const context = require("../context");
-const { bindings, ready: baileysPromise, resolveWaVersion } = require("./baileys");
+const {
+  bindings,
+  ready: baileysPromise,
+  resolveWaVersion,
+} = require("./baileys");
 const { createSessionCaches, wireCacheEvents } = require("./caches");
 const { buildSocketOptions } = require("./socket-options");
 const { handleConnectionUpdate } = require("./connection");
 const { wireEvents } = require("./events");
-const { planReconnect, SLOW_RETRY_MS, SLOW_RETRY_LOG_EVERY_MS } = require("./reconnect");
+const {
+  planReconnect,
+  SLOW_RETRY_MS,
+  SLOW_RETRY_LOG_EVERY_MS,
+} = require("./reconnect");
 const { attachSocketFeatures } = require("./features");
 const { handleAntiDelete } = require("./features/antidelete");
 const { isLocalSession, chooseLoginMethod } = require("./terminal-login");
@@ -39,13 +52,13 @@ class WhatsAppBot {
     this.stopReason = null;
     this.lastSlowRetryLogAt = 0;
     this.loginMethod = null;
-    // set by core/session/hatchery.js while a chat-started link is running
     this.hatch = null;
 
     const caches = createSessionCaches();
     this.groupCache = caches.groupCache;
     this.contactCache = caches.contactCache;
     this.messageCache = caches.messageCache;
+    this.editSecrets = caches.editSecrets;
     this.revokedIds = caches.revokedIds;
   }
 
@@ -83,7 +96,10 @@ class WhatsAppBot {
     };
     if (!slow) {
       logger.info(info, "Scheduling reconnect");
-    } else if (Date.now() - this.lastSlowRetryLogAt >= SLOW_RETRY_LOG_EVERY_MS) {
+    } else if (
+      Date.now() - this.lastSlowRetryLogAt >=
+      SLOW_RETRY_LOG_EVERY_MS
+    ) {
       this.lastSlowRetryLogAt = Date.now();
       logger.warn(info, "Fast reconnect attempts used up, retrying slowly");
       console.warn(
@@ -121,29 +137,17 @@ class WhatsAppBot {
       }
       this.authState = new CustomAuthState(this.sessionId);
       const local = isLocalSession(this.sessionId);
-      let sessionLoaded = false;
-      try {
-        await this.authState.loadSession({ skipBackend: local });
-        sessionLoaded = Object.keys(this.authState.creds).length > 0;
-      } catch (error) {
-        logger.warn(
-          { session: this.sessionId, err: error },
-          `Failed to load session from database`,
-        );
-        console.warn(
-          `⚠️ Failed to load session from database: ${this.sessionId}`,
-        );
-      }
+      await this.authState.loadSession({ skipBackend: local });
+      let sessionLoaded = Object.keys(this.authState.creds).length > 0;
       if (local && !this.authState.isLinked()) {
-        // a saved hatched bot can only be linked again from chat, never the terminal
         if (isHatchedId(this.sessionId) && !this.hatch) {
           throw new Error(
             `Hatched bot ${this.sessionId} has no stored login. Link it again with the hatch command.`,
           );
         }
-        // keep the identity of a link attempt that's still running
         if (!this.loginMethod || !sessionLoaded) {
-          this.loginMethod = this.hatch?.method || (await chooseLoginMethod(this.sessionId));
+          this.loginMethod =
+            this.hatch?.method || (await chooseLoginMethod(this.sessionId));
           this.authState.startFresh();
         } else {
           this.authState.dropPairingPlaceholder();
@@ -174,7 +178,9 @@ class WhatsAppBot {
     try {
       await baileysPromise;
       if (!this.authState) {
-        throw new Error(`Auth for ${this.sessionId} is not loaded, call loadAuth() first`);
+        throw new Error(
+          `Auth for ${this.sessionId} is not loaded, call loadAuth() first`,
+        );
       }
       const version = await resolveWaVersion();
       this._teardownSocket();
@@ -204,11 +210,15 @@ class WhatsAppBot {
   }
 
   _on(event, listener) {
-    this.sock.ev.on(event, (...args) => this.inSession(() => listener(...args)));
+    this.sock.ev.on(event, (...args) =>
+      this.inSession(() => listener(...args)),
+    );
   }
 
   setupEventHandlers() {
-    this._on("connection.update", (update) => handleConnectionUpdate(this, update));
+    this._on("connection.update", (update) =>
+      handleConnectionUpdate(this, update),
+    );
     wireEvents(this);
     wireCacheEvents(this);
   }

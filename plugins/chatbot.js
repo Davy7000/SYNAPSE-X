@@ -1,3 +1,8 @@
+// Copyright (C) 2021-2026 Sourav K (Twilight)
+//
+// Part of 𝐒𝐘𝐍𝐀𝐏𝐒𝐄-𝐗 모-MD, free software under version 3 of the GNU General Public
+// License with additional terms. See the LICENSE and NOTICE files.
+
 const { Module, commands } = require("../main");
 const config = require("../config");
 const axios = require("axios");
@@ -12,12 +17,13 @@ const {
 } = require("../core/plugins/registry");
 const { parseText } = require("../core/pipeline/normalize");
 const { derived } = require("../core/config/derived");
+const { ownerTarget } = require("../core/identity");
 const fs = require("fs");
 
 const API_BASE_URL = "https://generativelanguage.googleapis.com/v1beta/models/";
 const DEFAULT_MODEL = "gemma-4-31b-it";
 const DEFAULT_SYSTEM_PROMPT =
-  "You are a helpful AI assistant named 𝐒𝐘𝐍𝐀𝐏𝐒𝐄-𝐗 모  . Be concise, friendly, and informative.";
+  "You are a helpful AI assistant named 𝐒𝐘𝐍𝐀𝐏𝐒𝐄-𝐗 모. Be concise, friendly, and informative.";
 const REPLY_COOLDOWN_MS = 2000;
 
 const chatContexts = new Map();
@@ -34,6 +40,17 @@ const enabledChats = derived(
         .split(",")
         .map((jid) => jid.trim())
         .filter((jid) => jid && jid !== "off"),
+    ),
+);
+
+const excludedChats = derived(
+  "CHATBOT_OFF",
+  (raw) =>
+    new Set(
+      String(raw || "")
+        .split(",")
+        .map((jid) => jid.trim())
+        .filter(Boolean),
     ),
 );
 
@@ -228,22 +245,35 @@ async function getAIResponse(message, chatJid, imageBuffer = null) {
     }
   } catch (error) {
     console.error("Error getting AI response:", error.message);
-
-    if (error.response && error.response.status === 429) {
-      return Lang.RATE_LIMIT;
-    }
-
-    if (error.response) {
-      return Lang.API_ERROR.format(
+    let text = Lang.NETWORK_ERROR;
+    if (error.response?.status === 429) text = Lang.RATE_LIMIT;
+    else if (error.response)
+      text = Lang.API_ERROR.format(
         error.response.data?.error?.message || Lang.UNKNOWN_ERROR,
       );
-    }
-
-    return Lang.NETWORK_ERROR;
+    throw Object.assign(new Error(text), { userFacing: true });
   }
 }
 
+const OWNER_NOTICE_MS = 6 * 60 * 60 * 1000;
+const ownerNoticeAt = new Map();
+
+async function tellOwner(client, text) {
+  const key = accountKey("chatbot-owner");
+  if (Date.now() - (ownerNoticeAt.get(key) || 0) < OWNER_NOTICE_MS) return;
+  ownerNoticeAt.set(key, Date.now());
+  try {
+    await client.sendMessage(ownerTarget(client), {
+      text: Lang.OWNER_NOTICE.format(text),
+    });
+  } catch (_) {}
+}
+
 function isChatbotEnabled(jid) {
+  if (excludedChats().has(jid)) {
+    return false;
+  }
+
   if (enabledChats().has(jid)) {
     return true;
   }
@@ -262,6 +292,12 @@ function isChatbotEnabled(jid) {
 
 async function enableChatbot(jid) {
   await setVar("CHATBOT", [...new Set([...enabledChats(), jid])].join(","));
+  if (excludedChats().has(jid)) {
+    await setVar(
+      "CHATBOT_OFF",
+      [...excludedChats()].filter((chat) => chat !== jid).join(","),
+    );
+  }
 }
 
 async function disableChatbot(jid) {
@@ -269,6 +305,10 @@ async function disableChatbot(jid) {
   await setVar(
     "CHATBOT",
     [...enabledChats()].filter((chat) => chat !== jid).join(","),
+  );
+  await setVar(
+    "CHATBOT_OFF",
+    [...new Set([...excludedChats(), jid])].join(","),
   );
 }
 
@@ -382,7 +422,8 @@ Module(
 
       case "status": {
         const isEnabled = isChatbotEnabled(chatJid);
-        const isEnabledIndividually = enabledChats().has(chatJid);
+        const isEnabledIndividually =
+          enabledChats().has(chatJid) && !excludedChats().has(chatJid);
         const globalGroups = config.CHATBOT_ALL_GROUPS === "true";
         const globalDMs = config.CHATBOT_ALL_DMS === "true";
         const currentModel = model();
@@ -491,17 +532,22 @@ Module(
           }
         } catch (error) {
           console.error("Error downloading image:", error);
-          return await message.sendReply(Lang.IMAGE_FAILED);
+          return;
         }
       } else if (!messageText || messageText.length < 2) {
         return;
       }
 
-      const aiResponse = await inOrder(key, () =>
-        getAIResponse(responseText, chatJid, imageBuffer),
-      );
+      let aiResponse;
+      try {
+        aiResponse = await inOrder(key, () =>
+          getAIResponse(responseText, chatJid, imageBuffer),
+        );
+      } catch (error) {
+        return await tellOwner(message.client, error.message);
+      }
 
-      if (aiResponse) {
+      if (aiResponse && aiResponse !== Lang.UNEXPECTED) {
         await message.sendReply(aiResponse);
       }
     } catch (error) {

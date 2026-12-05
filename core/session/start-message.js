@@ -1,3 +1,8 @@
+// Copyright (C) 2021-2026 Sourav K (Twilight)
+//
+// Part of 𝐒𝐘𝐍𝐀𝐏𝐒𝐄-𝐗 모-MD, free software under version 3 of the GNU General Public
+// License with additional terms. See the LICENSE and NOTICE files.
+
 const config = require("../../config");
 const { ownerTarget } = require("../identity");
 const { version } = require("../../package.json");
@@ -9,17 +14,40 @@ function capitalizeFirstLetter(s) {
     : s[0].toUpperCase() + s.slice(1);
 }
 
-// same rule as registry.helpPrefix, but for the config passed in
 const prefixOf = (cfg) =>
   cfg.HANDLERS && cfg.HANDLERS !== "false"
     ? String(cfg.HANDLERS).charAt(0)
     : "";
 
-// short on purpose: every option lives in .settings
-function buildStartMessage(config) {
+const VERSION_KEY = "LAST_STARTED_VERSION";
+let announce = null;
+
+async function recordStartedVersion() {
+  const { isNewerVersion, takeUpdateNote } = require("../services/updater");
+  const { BotVariable } = require("../database");
+  const note = takeUpdateNote();
+  try {
+    const last = (await BotVariable.findByPk(VERSION_KEY, { raw: true }))
+      ?.value;
+    if (last && !isNewerVersion(version, last)) return;
+    if (last) announce = { version, commits: note?.commits || [] };
+    await BotVariable.upsert({ key: VERSION_KEY, value: version });
+  } catch (_) {}
+}
+
+function updateText(n) {
+  const { getString } = require("../../plugins/utils/lang");
+  const lines = n.commits.map((m, i) => `${i + 1}• ${m}`).join("\n");
+  return (
+    getString("start_message").UPDATED.format(n.version) +
+    (lines ? `\n\n${lines}` : "")
+  );
+}
+
+function buildStartMessage(config, n = null) {
   const p = prefixOf(config);
   return (
-    `*_𝐒𝐘𝐍𝐀𝐏𝐒𝐄-𝐗 모   started!_*\n\n` +
+    (n ? `${updateText(n)}\n\n` : `*_𝐒𝐘𝐍𝐀𝐏𝐒𝐄-𝐗 모 started!_*\n\n`) +
     `_Version:_ *v${version}*\n` +
     `_Mode:_ *${capitalizeFirstLetter(config.MODE || "private")}*\n` +
     `_Language:_ *${capitalizeFirstLetter(config.LANGUAGE || "english")}*\n` +
@@ -44,7 +72,12 @@ function buttonsTip(cfg) {
 
 async function sendStartMessage(sock, cfg = config) {
   const target = ownerTarget(sock);
-  const text = buildStartMessage(cfg) + buttonsTip(cfg);
+  const n = announce;
+  if (cfg.DISABLE_START_MESSAGE) {
+    if (n) await sock.sendMessage(target, { text: updateText(n) });
+    return;
+  }
+  const text = buildStartMessage(cfg, n) + buttonsTip(cfg);
   if (cfg.BUTTONS === true) {
     const p = prefixOf(cfg);
     return await ui.sendButtons(
@@ -64,4 +97,12 @@ async function sendStartMessage(sock, cfg = config) {
   await sock.sendMessage(target, { text });
 }
 
-module.exports = { buildStartMessage, buttonsTip, sendStartMessage };
+const forgetStartedVersion = () => (announce = null);
+
+module.exports = {
+  buildStartMessage,
+  buttonsTip,
+  sendStartMessage,
+  recordStartedVersion,
+  forgetStartedVersion,
+};

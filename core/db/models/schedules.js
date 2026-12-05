@@ -1,11 +1,19 @@
+// Copyright (C) 2021-2026 Sourav K (Twilight)
+//
+// Part of 𝐒𝐘𝐍𝐀𝐏𝐒𝐄-𝐗 모-MD, free software under version 3 of the GNU General Public
+// License with additional terms. See the LICENSE and NOTICE files.
+
 const { sequelize } = require("../index");
-const { scoped, accountColumn: accountId, accountOptions } = require("../scoped");
+const {
+  scoped,
+  accountColumn: accountId,
+  accountOptions,
+} = require("../scoped");
 const { cachedList } = require("../cache");
 const events = require("../../events");
 const context = require("../../context");
 const { DataTypes, Op } = require("sequelize");
 
-// tells the scheduler this session's cron jobs are out of date, so no restart is needed
 function changed(kind) {
   events.emit("schedule:changed", { kind, accountId: context.accountId() });
 }
@@ -19,18 +27,26 @@ async function updateOrCreate(model, findCriteria, createData) {
   return true;
 }
 
-const AutoMuteDB = sequelize.define("automute", {
-  accountId,
-  chat: { type: DataTypes.STRING, allowNull: false },
-  time: { type: DataTypes.STRING, allowNull: false },
-}, accountOptions("automutes"));
+const AutoMuteDB = sequelize.define(
+  "automute",
+  {
+    accountId,
+    chat: { type: DataTypes.STRING, allowNull: false },
+    time: { type: DataTypes.STRING, allowNull: false },
+  },
+  accountOptions("automutes"),
+);
 
 const automute = {
   async get() {
     return await AutoMuteDB.findAll();
   },
   async set(jid, time) {
-    const done = await updateOrCreate(AutoMuteDB, { chat: jid }, { chat: jid, time });
+    const done = await updateOrCreate(
+      AutoMuteDB,
+      { chat: jid },
+      { chat: jid, time },
+    );
     changed("automute");
     return done;
   },
@@ -41,11 +57,15 @@ const automute = {
   },
 };
 
-const AutoUnMuteDB = sequelize.define("autounmute", {
-  accountId,
-  chat: { type: DataTypes.STRING, allowNull: false },
-  time: { type: DataTypes.STRING, allowNull: false },
-}, accountOptions("autounmutes"));
+const AutoUnMuteDB = sequelize.define(
+  "autounmute",
+  {
+    accountId,
+    chat: { type: DataTypes.STRING, allowNull: false },
+    time: { type: DataTypes.STRING, allowNull: false },
+  },
+  accountOptions("autounmutes"),
+);
 
 const autounmute = {
   async get() {
@@ -55,7 +75,7 @@ const autounmute = {
     const done = await updateOrCreate(
       AutoUnMuteDB,
       { chat: jid },
-      { chat: jid, time }
+      { chat: jid, time },
     );
     changed("autounmute");
     return done;
@@ -67,11 +87,15 @@ const autounmute = {
   },
 };
 
-const StickyCmdDB = sequelize.define("stickcmd", {
-  accountId,
-  command: { type: DataTypes.STRING(1000), allowNull: false },
-  file: { type: DataTypes.STRING(1000), allowNull: false },
-}, accountOptions("stickcmds"));
+const StickyCmdDB = sequelize.define(
+  "stickcmd",
+  {
+    accountId,
+    command: { type: DataTypes.STRING(1000), allowNull: false },
+    file: { type: DataTypes.STRING(1000), allowNull: false },
+  },
+  accountOptions("stickcmds"),
+);
 
 const stickcmdList = cachedList(() => StickyCmdDB.findAll());
 
@@ -95,8 +119,8 @@ const stickcmd = {
       type === "file"
         ? { file: identifier }
         : type === "command"
-        ? { command: identifier }
-        : null;
+          ? { command: identifier }
+          : null;
     if (!whereClause) return false;
 
     const result = await StickyCmdDB.destroy({ where: whereClause });
@@ -105,13 +129,17 @@ const stickcmd = {
   },
 };
 
-const ScheduledMessageDB = sequelize.define("scheduled_messages", {
-  accountId,
-  jid: { type: DataTypes.STRING, allowNull: false },
-  message: { type: DataTypes.TEXT, allowNull: false },
-  scheduleTime: { type: DataTypes.DATE, allowNull: false },
-  isSent: { type: DataTypes.BOOLEAN, defaultValue: false },
-}, accountOptions("scheduled_messages"));
+const ScheduledMessageDB = sequelize.define(
+  "scheduled_messages",
+  {
+    accountId,
+    jid: { type: DataTypes.STRING, allowNull: false },
+    message: { type: DataTypes.TEXT, allowNull: false },
+    scheduleTime: { type: DataTypes.DATE, allowNull: false },
+    isSent: { type: DataTypes.BOOLEAN, defaultValue: false },
+  },
+  accountOptions("scheduled_messages"),
+);
 
 const scheduledMessages = {
   async getDueForSending() {

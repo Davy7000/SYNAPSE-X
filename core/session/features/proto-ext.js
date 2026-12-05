@@ -1,3 +1,8 @@
+// Copyright (C) 2021-2026 Sourav K (Twilight)
+//
+// Part of 𝐒𝐘𝐍𝐀𝐏𝐒𝐄-𝐗 모-MD, free software under version 3 of the GNU General Public
+// License with additional terms. See the LICENSE and NOTICE files.
+
 // fields baileys' WAProto lacks; numbers and names from baileys' proto-extract run against
 // web 2.3000.1056029132. new message types are flattened onto the key baileys already
 // understands (stickerMessage/imageMessage/videoMessage) so download/send keep working,
@@ -29,8 +34,7 @@ function eachField(bytes, wanted, onField) {
       else if (wireType === 0) {
         const v = reader.int64();
         onField(no, typeof v === "object" ? Number(v.toString()) : v);
-      }
-      else reader.skipType(wireType);
+      } else reader.skipType(wireType);
     }
   } catch {}
 }
@@ -48,7 +52,6 @@ function moveToEnd(obj, key) {
   obj[key] = value;
 }
 
-// kind: "string" | "int32" | "int64" | "bool" | a message type
 function extendType(Type, fields, flags = []) {
   const byNo = new Map(fields.map((f) => [f.no, f]));
   const wanted = new Set(byNo.keys());
@@ -86,7 +89,8 @@ function extendType(Type, fields, flags = []) {
     const obj = toObject(m, o);
     for (const f of fields) {
       const v = m?.[f.name];
-      if (v != null) obj[f.name] = typeof f.kind === "string" ? v : f.kind.toObject(v, o);
+      if (v != null)
+        obj[f.name] = typeof f.kind === "string" ? v : f.kind.toObject(v, o);
     }
     for (const flag of flags) if (m?.[flag]) obj[flag] = true;
     return obj;
@@ -98,7 +102,8 @@ function extendType(Type, fields, flags = []) {
     if (m === d || !d) return m;
     for (const f of fields) {
       const v = d[f.name];
-      if (v != null) m[f.name] = typeof f.kind === "string" ? v : f.kind.fromObject(v);
+      if (v != null)
+        m[f.name] = typeof f.kind === "string" ? v : f.kind.fromObject(v);
     }
     for (const flag of flags) if (d[flag]) m[flag] = true;
     return m;
@@ -111,7 +116,13 @@ function install(proto) {
   if (installed || !proto?.Message?.FutureProofMessage) return;
   installed = true;
   const { Message, ContextInfo } = proto;
-  const { StickerMessage, AudioMessage, ImageMessage, VideoMessage, FutureProofMessage } = Message;
+  const {
+    StickerMessage,
+    AudioMessage,
+    ImageMessage,
+    VideoMessage,
+    FutureProofMessage,
+  } = Message;
 
   extendType(StickerMessage, [
     { no: 24, name: "premium", kind: "int32" },
@@ -125,10 +136,22 @@ function install(proto) {
     { no: 10, name: "hideParticipantName", kind: "bool" },
     { no: 11, name: "allowAddOption", kind: "bool" },
   ]);
-  extendType(Message.PollCreationMessage.Option, [{ no: 3, name: "optionDatetime", kind: "int64" }]);
-  extendType(Message, [{ no: 119, name: "pollCreationMessageV6", kind: Message.PollCreationMessage }]);
-  extendType(proto.MessageContextInfo, [{ no: 29, name: "afterReadDuration", kind: "uint32" }]);
-  const PartialContent = new protobuf.Type("PartiallySelectedContent").add(new protobuf.Field("text", 1, "string"));
+  extendType(Message.PollCreationMessage.Option, [
+    { no: 3, name: "optionDatetime", kind: "int64" },
+  ]);
+  extendType(Message, [
+    {
+      no: 119,
+      name: "pollCreationMessageV6",
+      kind: Message.PollCreationMessage,
+    },
+  ]);
+  extendType(proto.MessageContextInfo, [
+    { no: 29, name: "afterReadDuration", kind: "uint32" },
+  ]);
+  const PartialContent = new protobuf.Type("PartiallySelectedContent").add(
+    new protobuf.Field("text", 1, "string"),
+  );
   extendType(ContextInfo, [
     { no: 73, name: "isSpoiler", kind: "bool" },
     { no: 75, name: "partiallySelectedContent", kind: PartialContent },
@@ -136,9 +159,27 @@ function install(proto) {
   ]);
 
   const wrappers = [
-    { no: 134, name: "audioStickerMessage", key: "stickerMessage", futureProof: true, when: (v) => v.audioMessage },
-    { no: 135, name: "instantImageMessage", key: "imageMessage", type: ImageMessage, when: (v) => v.instant },
-    { no: 140, name: "instantVideoMessage", key: "videoMessage", type: VideoMessage, when: (v) => v.instant },
+    {
+      no: 134,
+      name: "audioStickerMessage",
+      key: "stickerMessage",
+      futureProof: true,
+      when: (v) => v.audioMessage,
+    },
+    {
+      no: 135,
+      name: "instantImageMessage",
+      key: "imageMessage",
+      type: ImageMessage,
+      when: (v) => v.instant,
+    },
+    {
+      no: 140,
+      name: "instantVideoMessage",
+      key: "videoMessage",
+      type: VideoMessage,
+      when: (v) => v.instant,
+    },
   ];
   const wrapperByNo = new Map(wrappers.map((w) => [w.no, w]));
   const SPOILER = 118;
@@ -153,14 +194,16 @@ function install(proto) {
       found = true;
       if (no === SPOILER) {
         const inner = FutureProofMessage.decode(value).message;
-        for (const key of Object.keys(inner || {})) if (msg[key] == null) msg[key] = inner[key];
+        for (const key of Object.keys(inner || {}))
+          if (msg[key] == null) msg[key] = inner[key];
         msg.spoiler = true;
         return;
       }
       const wrapper = wrapperByNo.get(no);
       if (wrapper.futureProof) {
         const inner = FutureProofMessage.decode(value).message;
-        for (const key of Object.keys(inner || {})) if (msg[key] == null) msg[key] = inner[key];
+        for (const key of Object.keys(inner || {}))
+          if (msg[key] == null) msg[key] = inner[key];
       } else if (msg[wrapper.key] == null) {
         msg[wrapper.key] = wrapper.type.decode(value);
         msg[wrapper.key].instant = true;
@@ -177,12 +220,23 @@ function install(proto) {
       for (const key of OUTER_KEYS) if (m[key] != null) outer[key] = m[key];
       w = messageEncode(outer, w);
       w.uint32((SPOILER << 3) | 2).fork();
-      Message.encode(cloneWithout(m, ["spoiler", ...OUTER_KEYS]), w.uint32(10).fork()).ldelim();
+      Message.encode(
+        cloneWithout(m, ["spoiler", ...OUTER_KEYS]),
+        w.uint32(10).fork(),
+      ).ldelim();
       return w.ldelim();
     }
-    const active = m ? wrappers.filter((x) => m[x.key] && x.when(m[x.key])) : [];
+    const active = m
+      ? wrappers.filter((x) => m[x.key] && x.when(m[x.key]))
+      : [];
     if (!active.length) return messageEncode(m, w);
-    w = messageEncode(cloneWithout(m, active.map((x) => x.key)), w);
+    w = messageEncode(
+      cloneWithout(
+        m,
+        active.map((x) => x.key),
+      ),
+      w,
+    );
     for (const x of active) {
       w.uint32((x.no << 3) | 2).fork();
       if (x.futureProof) {
@@ -214,11 +268,14 @@ function install(proto) {
   const contextEncode = ContextInfo.encode;
   ContextInfo.encode = function (m, w) {
     const quoted = m?.quotedMessage;
-    const active = quoted ? wrappers.filter((x) => quoted[x.key] && x.when(quoted[x.key])) : [];
+    const active = quoted
+      ? wrappers.filter((x) => quoted[x.key] && x.when(quoted[x.key]))
+      : [];
     if (!active.length) return contextEncode(m, w);
     const plainQuoted = { ...quoted };
     for (const x of active) {
-      const strip = x.key === "stickerMessage" ? ["emojis", "audioMessage"] : ["instant"];
+      const strip =
+        x.key === "stickerMessage" ? ["emojis", "audioMessage"] : ["instant"];
       plainQuoted[x.key] = cloneWithout(quoted[x.key], strip);
     }
     return contextEncode({ ...m, quotedMessage: plainQuoted }, w);

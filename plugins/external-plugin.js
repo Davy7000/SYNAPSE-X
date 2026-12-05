@@ -1,11 +1,22 @@
+// Copyright (C) 2021-2026 Sourav K (Twilight)
+//
+// Part of 𝐒𝐘𝐍𝐀𝐏𝐒𝐄-𝐗 모-MD, free software under version 3 of the GNU General Public
+// License with additional terms. See the LICENSE and NOTICE files.
+
 const { Module } = require("../main");
 const config = require("../config");
 const axios = require("axios");
 const fs = require("fs");
 const path = require("path");
 const { execFileSync } = require("child_process");
-const { commands, commandName, withSource, unload } = require("../core/plugins/registry");
+const {
+  commands,
+  commandName,
+  withSource,
+  unload,
+} = require("../core/plugins/registry");
 const { PluginDB, installPlugin } = require("./sql/plugin");
+const { hostOnly } = require("./utils/guards");
 let { getString } = require("./utils/lang");
 let Lang = getString("external_plugin");
 
@@ -14,7 +25,8 @@ const NAME_RE = /^[a-z0-9_-]+$/i;
 const INVALID_NAME = Lang.INVALID_NAME;
 const fileOf = (name) => path.join(__dirname, name + ".js");
 
-const FETCH_TIMEOUT_MS = () => parseInt(process.env.PLUGIN_FETCH_TIMEOUT || "15000", 10);
+const FETCH_TIMEOUT_MS = () =>
+  parseInt(process.env.PLUGIN_FETCH_TIMEOUT || "15000", 10);
 const MAX_PLUGIN_BYTES = 2 * 1024 * 1024;
 
 const fetchPlugin = (url) =>
@@ -30,7 +42,7 @@ const jsNames = (files) =>
   new Set(
     files
       .filter((f) => f.endsWith(".js") && !f.includes("/") && !f.includes("\\"))
-      .map((f) => f.slice(0, -3).toLowerCase())
+      .map((f) => f.slice(0, -3).toLowerCase()),
   );
 
 function readShippedFiles() {
@@ -42,11 +54,10 @@ function readShippedFiles() {
       stdio: ["ignore", "pipe", "ignore"],
     });
     const names = jsNames(
-      out.split("\n").map((line) => line.trim().replace(/^plugins\//, ""))
+      out.split("\n").map((line) => line.trim().replace(/^plugins\//, "")),
     );
     if (names.size) return { names, tracked: true };
-  } catch (_) {
-  }
+  } catch (_) {}
   return { names: jsNames(fs.readdirSync(__dirname)), tracked: false };
 }
 const shipped = readShippedFiles();
@@ -57,13 +68,13 @@ async function isShippedFile(name) {
   if (shipped.tracked) return true;
   await PluginDB.sync();
   const recorded = await PluginDB.findAll();
-  return !recorded.some((plugin) => plugin.dataValues.name.toLowerCase() === lower);
+  return !recorded.some(
+    (plugin) => plugin.dataValues.name.toLowerCase() === lower,
+  );
 }
 
-const protectedReply = (name) =>
-  Lang.PROTECTED.format(name);
+const protectedReply = (name) => Lang.PROTECTED.format(name);
 
-// loads the plugin now; on failure the previous version is restored
 function loadPlugin(file, previous) {
   unload(file);
   try {
@@ -85,21 +96,101 @@ function loadPlugin(file, previous) {
   }
 }
 
-const EXPLICIT_NAME_RE = /^[ \t]*name:[ \t]*(["'])([^"'\r\n]*)\1[ \t]*,/m;
-const explicitName = (source) => EXPLICIT_NAME_RE.exec(source)?.[2].trim() || null;
+function moduleOptions(source) {
+  const out = [];
+  const call = /[Mm]odule\s*\(\s*\{/y;
+  let depth = 0;
+  let capture = null;
+  let prev = ";";
+  let i = 0;
+  while (i < source.length) {
+    const c = source[i];
+    const next = source[i + 1];
+    let end = i + 1;
+    const before = depth;
+    if (c === "/" && next === "/") {
+      end = source.indexOf("\n", i);
+      if (end === -1) end = source.length;
+    } else if (c === "/" && next === "*") {
+      end = source.indexOf("*/", i + 2);
+      end = end === -1 ? source.length : end + 2;
+    } else if (
+      c === '"' ||
+      c === "'" ||
+      c === "`" ||
+      (c === "/" && /[(,=:[!&|?{};]/.test(prev))
+    ) {
+      let j = i + 1;
+      let inClass = false;
+      while (j < source.length) {
+        const d = source[j];
+        if (d === "\\") j++;
+        else if (c === "/" && d === "[") inClass = true;
+        else if (c === "/" && d === "]") inClass = false;
+        else if (d === c && !inClass) break;
+        else if (c !== "`" && d === "\n") break;
+        j++;
+      }
+      end = j + 1;
+    } else if (
+      !capture &&
+      /[Mm]/.test(c) &&
+      !/[\w$.]/.test(source[i - 1] || "")
+    ) {
+      call.lastIndex = i;
+      if (call.test(source)) {
+        end = call.lastIndex;
+        depth += 2;
+        capture = { depth, text: "" };
+      }
+    } else if (c === "{" || c === "(" || c === "[") {
+      depth++;
+    } else if (c === "}" || c === ")" || c === "]") {
+      depth--;
+    }
+    if (capture && depth < capture.depth) {
+      out.push(capture.text);
+      capture = null;
+    } else if (capture && before === capture.depth && depth === capture.depth) {
+      capture.text += source.slice(i, end);
+    }
+    if (!/\s/.test(c)) prev = source[end - 1];
+    i = end;
+  }
+  if (capture) out.push(capture.text);
+  return out;
+}
 
-function scrapedName(source) {
-  const first = /pattern: ["'](.*)["'],/.exec(source)?.[1].split(" ")[0];
+const EXPLICIT_NAME_RE = /^[ \t]*name:[ \t]*(["'])([^"'\r\n]*)\1[ \t]*,/m;
+const PATTERN_RE = /pattern: ["'](.*)["'],/;
+
+function explicitName(blocks) {
+  for (const block of blocks) {
+    const name = EXPLICIT_NAME_RE.exec(block)?.[2].trim();
+    if (name) return name;
+  }
+  return null;
+}
+
+function scrapedName(blocks) {
+  const first = blocks
+    .map((b) => PATTERN_RE.exec(b)?.[1])
+    .find(Boolean)
+    ?.split(" ")[0];
   return first && NAME_RE.test(first) ? first : null;
 }
 
-// for regex/runtime patterns: load under a throwaway name and read what it registers
 function nameFromLoad(source) {
-  const probe = path.join(__dirname, `zz-probe-${process.pid}-${Date.now()}.js`);
+  const probe = path.join(
+    __dirname,
+    `zz-probe-${process.pid}-${Date.now()}.js`,
+  );
   fs.writeFileSync(probe, source);
   try {
     withSource(probe, () => require(probe));
-    const first = commands.find((cmd) => cmd.source === probe && cmd.pattern !== undefined);
+    const first = commands.find(
+      (cmd) => cmd.source === probe && cmd.pattern !== undefined,
+    );
     return { name: first ? commandName(first) || null : null };
   } catch (error) {
     return { error };
@@ -110,9 +201,10 @@ function nameFromLoad(source) {
 }
 
 function pluginNameOf(source) {
-  const own = explicitName(source);
+  const blocks = moduleOptions(source);
+  const own = explicitName(blocks);
   if (own !== null) return { name: own };
-  const scraped = scrapedName(source);
+  const scraped = scrapedName(blocks);
   if (scraped) return { name: scraped };
   return nameFromLoad(source);
 }
@@ -129,6 +221,7 @@ Module(
     desc: Lang.INSTALL_DESC,
   },
   async (message, match) => {
+    if (!(await hostOnly(message))) return;
     match = match[1] !== "" ? match[1] : message.reply_message.text;
     if (!match || !/\bhttps?:\/\/\S+/gi.test(match))
       return await message.send(Lang.NEED_URL);
@@ -154,18 +247,16 @@ Module(
       } catch {
         return await message.send(Lang.INVALID_URL);
       }
-      var plugin_name_temp = (response.data.match(/pattern: ["'](.*)["'],/g) || []).map(
-        (e) => e.replace("pattern", "").replace(/[^a-zA-Z]/g, "")
-      );
+      var plugin_name_temp = moduleOptions(response.data)
+        .flatMap((block) => block.match(/pattern: ["'](.*)["'],/g) || [])
+        .map((e) => e.replace("pattern", "").replace(/[^a-zA-Z]/g, ""));
       const found = pluginNameOf(response.data);
       if (found.error) {
         return await message.sendReply(Lang.INVALID_PLUGIN + found.error);
       }
       const plugin_name = found.name;
       if (!plugin_name) {
-        return await message.sendReply(
-          Lang.NO_NAME
-        );
+        return await message.sendReply(Lang.NO_NAME);
       }
       if (!NAME_RE.test(plugin_name)) {
         return await message.sendReply(INVALID_NAME);
@@ -185,7 +276,7 @@ Module(
       await installPlugin(url, plugin_name);
       await message.send(Lang.INSTALLED.format(plugin_name_temp));
     }
-  }
+  },
 );
 
 Module(
@@ -196,14 +287,18 @@ Module(
     desc: Lang.PLUGIN_DESC,
   },
   async (message, match) => {
+    if (!(await hostOnly(message))) return;
     var plugins = await PluginDB.findAll();
     if (match[1] !== "") {
       var plugin = plugins.filter(
-        (_plugin) => _plugin.dataValues.name === match[1]
+        (_plugin) => _plugin.dataValues.name === match[1],
       );
       try {
         await message.sendReply(
-          Lang.PLUGIN_URL.format(plugin[0].dataValues.name, plugin[0].dataValues.url)
+          Lang.PLUGIN_URL.format(
+            plugin[0].dataValues.name,
+            plugin[0].dataValues.url,
+          ),
         );
       } catch {
         return await message.sendReply(Lang.PLUGIN_NOT_FOUND);
@@ -227,7 +322,7 @@ Module(
       });
       return await message.sendReply(msg);
     }
-  }
+  },
 );
 
 Module(
@@ -238,15 +333,15 @@ Module(
     desc: Lang.REMOVE_DESC,
   },
   async (message, match) => {
+    if (!(await hostOnly(message))) return;
     if (match[1] === "") return await message.send(Lang.NEED_PLUGIN);
     if (await isShippedFile(match[1])) {
       await PluginDB.sync();
       const stale = await PluginDB.findAll({ where: { name: match[1] } });
-      if (!stale.length) return await message.sendReply(protectedReply(match[1]));
-      await stale[0].destroy();
-      return await message.sendReply(
-        Lang.STALE_REMOVED.format(match[1])
-      );
+      if (!stale.length)
+        return await message.sendReply(protectedReply(match[1]));
+      for (const row of stale) await row.destroy();
+      return await message.sendReply(Lang.STALE_REMOVED.format(match[1]));
     }
     var plugin = await PluginDB.findAll({
       where: {
@@ -256,7 +351,7 @@ Module(
     if (plugin.length < 1) {
       return await message.send(Lang.NO_PLUGIN);
     } else {
-      await plugin[0].destroy();
+      for (const row of plugin) await row.destroy();
       const file = fileOf(match[1]);
       if (path.dirname(file) === __dirname && !/[\\/]/.test(match[1])) {
         unload(file);
@@ -264,7 +359,7 @@ Module(
       }
       await message.sendReply(Lang.DELETED.format(match[1]));
     }
-  }
+  },
 );
 
 Module(
@@ -276,10 +371,12 @@ Module(
     desc: Lang.PUPDATE_DESC,
   },
   async (m, match) => {
+    if (!(await hostOnly(m))) return;
     const plugin = match[1];
     if (!plugin) return await m.send(Lang.NEED_PLUGIN);
     if (!NAME_RE.test(plugin)) return await m.send(INVALID_NAME);
-    if (await isShippedFile(plugin)) return await m.send(protectedReply(plugin));
+    if (await isShippedFile(plugin))
+      return await m.send(protectedReply(plugin));
     await PluginDB.sync();
     var plugins = await PluginDB.findAll({
       where: {
@@ -301,5 +398,5 @@ Module(
     const failure = loadPlugin(file, previous);
     if (failure) return await m.send(Lang.INVALID_PLUGIN + failure);
     await m.send(Lang.PLUGIN_UPDATED.format(plugin));
-  }
+  },
 );

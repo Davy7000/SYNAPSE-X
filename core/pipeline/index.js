@@ -1,10 +1,14 @@
-// normalize -> middleware chain (`async (env, next)`; skipping next() drops the message) -> dispatcher
+// Copyright (C) 2021-2026 Sourav K (Twilight)
+//
+// Part of 𝐒𝐘𝐍𝐀𝐏𝐒𝐄-𝐗 모-MD, free software under version 3 of the GNU General Public
+// License with additional terms. See the LICENSE and NOTICE files.
 
 function compose(stack) {
   return (env, last) => {
     let called = -1;
     const run = (i) => {
-      if (i <= called) return Promise.reject(new Error("next() called more than once"));
+      if (i <= called)
+        return Promise.reject(new Error("next() called more than once"));
       called = i;
       const fn = i === stack.length ? last : stack[i];
       if (!fn) return Promise.resolve();
@@ -22,8 +26,8 @@ const { normalize } = require("./normalize");
 const { dispatch } = require("./dispatcher");
 
 const middleware = [
-  require("./middleware/receipts"),
   require("./middleware/blocklist"),
+  require("./middleware/receipts"),
   require("./middleware/store"),
   require("./middleware/antibot"),
   require("./middleware/antispam"),

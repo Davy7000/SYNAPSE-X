@@ -1,3 +1,8 @@
+// Copyright (C) 2021-2026 Sourav K (Twilight)
+//
+// Part of 𝐒𝐘𝐍𝐀𝐏𝐒𝐄-𝐗 모-MD, free software under version 3 of the GNU General Public
+// License with additional terms. See the LICENSE and NOTICE files.
+
 const { sequelize } = require("../index");
 const { DataTypes } = require("sequelize");
 
@@ -35,4 +40,9 @@ async function clearYoutubeAuth(key) {
   await YoutubeAuthDB.destroy({ where: { key } });
 }
 
-module.exports = { YoutubeAuthDB, getYoutubeAuth, setYoutubeAuth, clearYoutubeAuth };
+module.exports = {
+  YoutubeAuthDB,
+  getYoutubeAuth,
+  setYoutubeAuth,
+  clearYoutubeAuth,
+};

@@ -1,9 +1,13 @@
+// Copyright (C) 2021-2026 Sourav K (Twilight)
+//
+// Part of 𝐒𝐘𝐍𝐀𝐏𝐒𝐄-𝐗 모-MD, free software under version 3 of the GNU General Public
+// License with additional terms. See the LICENSE and NOTICE files.
+
 const crypto = require("crypto");
 const { logger } = require("../../config");
 
 const REGISTRY_KEY = "HATCHED_SESSIONS";
 const ID_PREFIX = "hatch-";
-// baileys gives up on its own well before this; this only catches a socket that hangs
 const LINK_TIMEOUT_MS = 5 * 60 * 1000;
 
 const isHatchedId = (id) => typeof id === "string" && id.startsWith(ID_PREFIX);
@@ -13,7 +17,14 @@ let active = null;
 let registryLock = Promise.resolve();
 
 function parseRegistry(value) {
-  return [...new Set(String(value || "").split(",").map((s) => s.trim()).filter(isHatchedId))];
+  return [
+    ...new Set(
+      String(value || "")
+        .split(",")
+        .map((s) => s.trim())
+        .filter(isHatchedId),
+    ),
+  ];
 }
 
 // throws on a db error, so callers can tell "none saved" from "couldn't read"
@@ -33,25 +44,37 @@ function updateRegistry(change) {
   return run;
 }
 
-const register = (id) => updateRegistry((ids) => (ids.includes(id) ? ids : [...ids, id]));
+const register = (id) =>
+  updateRegistry((ids) => (ids.includes(id) ? ids : [...ids, id]));
 const unregister = (id) => updateRegistry((ids) => ids.filter((x) => x !== id));
 
 const accountOf = (bot) => bot.authState?.getAccountId?.() || bot.accountId;
 
 function findBotByNumber(manager, number, except = null) {
   return [...manager.bots.values()].find(
-    (b) => b !== except && !b.stopped && b.authState?.hasAccountId?.() && accountOf(b) === number,
+    (b) =>
+      b !== except &&
+      !b.stopped &&
+      b.authState?.hasAccountId?.() &&
+      accountOf(b) === number,
   );
 }
 
 async function dropSession(manager, bot) {
   const { CustomAuthState } = require("../auth");
-  if (manager.bots.get(bot.sessionId) === bot) manager.bots.delete(bot.sessionId);
+  if (manager.bots.get(bot.sessionId) === bot)
+    manager.bots.delete(bot.sessionId);
   await CustomAuthState.deleteSessionById(bot.sessionId).catch((err) =>
-    logger.error({ session: bot.sessionId, err }, "Failed to delete hatched session"),
+    logger.error(
+      { session: bot.sessionId, err },
+      "Failed to delete hatched session",
+    ),
   );
   await unregister(bot.sessionId).catch((err) =>
-    logger.error({ session: bot.sessionId, err }, "Failed to unregister hatched session"),
+    logger.error(
+      { session: bot.sessionId, err },
+      "Failed to unregister hatched session",
+    ),
   );
   manager.onSessionStateChange?.();
 }
@@ -70,9 +93,11 @@ async function stopSocket(bot, { logout = false } = {}) {
   bot.isConnected = false;
 }
 
-// report(event, data) is how the caller hears back: qr, code, linked, failed
 async function startHatch({ manager, method, report }) {
-  if (active) throw Object.assign(new Error("A bot is already being linked"), { code: "BUSY" });
+  if (active)
+    throw Object.assign(new Error("A bot is already being linked"), {
+      code: "BUSY",
+    });
   const { WhatsAppBot } = require("./bot");
   const { bindings } = require("./baileys");
 
@@ -85,7 +110,10 @@ async function startHatch({ manager, method, report }) {
     try {
       await report(event, data);
     } catch (err) {
-      logger.error({ session: bot.sessionId, event, err }, "Hatch report failed");
+      logger.error(
+        { session: bot.sessionId, event, err },
+        "Hatch report failed",
+      );
     }
   };
 
@@ -106,16 +134,20 @@ async function startHatch({ manager, method, report }) {
     onQr: (qr) => emit("qr", { qr }),
     onCode: (code) => emit("code", { code, number: method.number }),
     onPairingError: () => fail("pairing"),
-    // true means the close was handled here and normal reconnect logic must not run
     onClose: async (statusCode) => {
       if (run.done) return true;
       const { DisconnectReason } = bindings;
       // a scan or pairing ends with restartRequired; once creds are linked, reconnect normally
-      if (statusCode === DisconnectReason.restartRequired || bot.authState?.isLinked()) return false;
-      await fail(statusCode === DisconnectReason.timedOut ? "timeout" : "closed");
+      if (
+        statusCode === DisconnectReason.restartRequired ||
+        bot.authState?.isLinked()
+      )
+        return false;
+      await fail(
+        statusCode === DisconnectReason.timedOut ? "timeout" : "closed",
+      );
       return true;
     },
-    // false means the new link was rejected and the open must not continue
     onOpen: async () => {
       if (run.done) return true;
       const number = accountOf(bot);
@@ -134,7 +166,10 @@ async function startHatch({ manager, method, report }) {
         await register(bot.sessionId);
       } catch (err) {
         saved = false;
-        logger.error({ session: bot.sessionId, err }, "Failed to save hatched session");
+        logger.error(
+          { session: bot.sessionId, err },
+          "Failed to save hatched session",
+        );
       }
       console.log(`- 🐣 [${bot.sessionId}] Hatched a new bot: +${number}`);
       await emit("linked", { number, saved });
@@ -148,7 +183,10 @@ async function startHatch({ manager, method, report }) {
   try {
     await bot.initialize();
   } catch (err) {
-    logger.error({ session: bot.sessionId, err }, "Failed to start hatched bot");
+    logger.error(
+      { session: bot.sessionId, err },
+      "Failed to start hatched bot",
+    );
     await fail("error");
   }
   return bot;
@@ -161,14 +199,14 @@ async function cancelHatch() {
 }
 
 async function removeHatched(manager, bot) {
-  if (!isHatchedId(bot.sessionId)) throw new Error("Only hatched bots can be removed from chat");
+  if (!isHatchedId(bot.sessionId))
+    throw new Error("Only hatched bots can be removed from chat");
   if (active?.bot === bot) return cancelHatch();
   await stopSocket(bot, { logout: true });
   await dropSession(manager, bot);
   return true;
 }
 
-// called after whatsapp logged a running hatched bot out (unlinked from the phone)
 async function forgetHatched(bot) {
   if (!isHatchedId(bot.sessionId)) return;
   if (bot.manager) await dropSession(bot.manager, bot);
@@ -189,9 +227,15 @@ function qrPng(text, { scale = 10, margin = 4 } = {}) {
   for (let row = 0; row < count; row++) {
     for (let col = 0; col < count; col++) {
       if (!qr.isDark(row, col)) continue;
-      image.scan((col + margin) * scale, (row + margin) * scale, scale, scale, (_x, _y, idx) => {
-        data[idx] = data[idx + 1] = data[idx + 2] = 0;
-      });
+      image.scan(
+        (col + margin) * scale,
+        (row + margin) * scale,
+        scale,
+        scale,
+        (_x, _y, idx) => {
+          data[idx] = data[idx + 1] = data[idx + 2] = 0;
+        },
+      );
     }
   }
   return image.getBufferAsync(Jimp.MIME_PNG);

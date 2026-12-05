@@ -1,3 +1,8 @@
+// Copyright (C) 2021-2026 Sourav K (Twilight)
+//
+// Part of 𝐒𝐘𝐍𝐀𝐏𝐒𝐄-𝐗 모-MD, free software under version 3 of the GNU General Public
+// License with additional terms. See the LICENSE and NOTICE files.
+
 let downloadMediaMessage;
 
 const { loadBaileys } = require("../helpers");
@@ -12,7 +17,11 @@ const baileysPromise = loadBaileys()
 const fs = require("fs");
 const Base = require("./base");
 const { uniqueTempPath } = require("../helpers");
-const { isSpoiler, isZap, isStickerAudio } = require("../session/features/new-media");
+const {
+  isSpoiler,
+  isZap,
+  isStickerAudio,
+} = require("../session/features/new-media");
 
 class ReplyMessage extends Base {
   constructor(client, data) {
@@ -140,7 +149,9 @@ class ReplyMessage extends Base {
           } else {
             const ext =
               imgMsg.message.imageMessage?.mimetype?.split("/")[1] || "jpg";
-            const filename = uniqueTempPath(`album_img_${imgMsg.key.id}.${ext}`);
+            const filename = uniqueTempPath(
+              `album_img_${imgMsg.key.id}.${ext}`,
+            );
             const stream = await downloadMediaMessage(msgData, "stream");
             const writeStream = fs.createWriteStream(filename);
             stream.pipe(writeStream);
@@ -167,7 +178,9 @@ class ReplyMessage extends Base {
           } else {
             const ext =
               vidMsg.message.videoMessage?.mimetype?.split("/")[1] || "mp4";
-            const filename = uniqueTempPath(`album_vid_${vidMsg.key.id}.${ext}`);
+            const filename = uniqueTempPath(
+              `album_vid_${vidMsg.key.id}.${ext}`,
+            );
             const stream = await downloadMediaMessage(msgData, "stream");
             const writeStream = fs.createWriteStream(filename);
             stream.pipe(writeStream);
@@ -187,7 +200,7 @@ class ReplyMessage extends Base {
 
     if (this.data.message.ptvMessage) {
       this.data.message = JSON.parse(
-        JSON.stringify(this.data.message).replace("ptvMessage", "videoMessage")
+        JSON.stringify(this.data.message).replace("ptvMessage", "videoMessage"),
       );
     }
 

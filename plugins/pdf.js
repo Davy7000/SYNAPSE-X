@@ -1,3 +1,8 @@
+// Copyright (C) 2021-2026 Sourav K (Twilight)
+//
+// Part of 𝐒𝐘𝐍𝐀𝐏𝐒𝐄-𝐗 모-MD, free software under version 3 of the GNU General Public
+// License with additional terms. See the LICENSE and NOTICE files.
+
 const { Module } = require("../main");
 const fileSystem = require("node:fs/promises");
 const path = require("path");
@@ -27,14 +32,41 @@ const getFileType = async (buffer) => {
   }
 };
 
+// pdfkit reads only jpeg and png, so anything else goes through ffmpeg
+async function pdfImage(buffer, type) {
+  if (/^image\/(jpeg|png)$/.test(type?.mime)) return buffer;
+  const input = uniqueTempPath("topdf-in");
+  const output = uniqueTempPath("topdf-out.png");
+  try {
+    await fileSystem.writeFile(input, buffer);
+    const { runFfmpeg } = require("../core/helpers");
+    await runFfmpeg(
+      require("fluent-ffmpeg")(input).outputOptions(["-frames:v", "1", "-y"]),
+      output,
+    );
+    return await fileSystem.readFile(output);
+  } catch {
+    return null;
+  } finally {
+    await Promise.all(
+      [input, output].map((f) => fileSystem.unlink(f).catch(() => {})),
+    );
+  }
+}
+
 const imageFiles = async (directory) =>
-  (await fileSystem.readdir(directory)).filter((fileName) => fileName.includes("topdf")).sort();
+  (await fileSystem.readdir(directory))
+    .filter((fileName) => fileName.includes("topdf"))
+    .sort();
 
 // numbered after the images already staged; "wx" keeps two quick additions from overwriting each other
 async function saveImage(directory, buffer) {
   for (let attempt = 0; attempt < 5; attempt++) {
     const index = (await imageFiles(directory)).length + attempt;
-    const target = path.join(directory, `topdf_${String(index).padStart(4, "0")}.jpg`);
+    const target = path.join(
+      directory,
+      `topdf_${String(index).padStart(4, "0")}.jpg`,
+    );
     try {
       await fileSystem.writeFile(target, buffer, { flag: "wx" });
       return index + 1;
@@ -43,6 +75,38 @@ async function saveImage(directory, buffer) {
     }
   }
   throw new Error("could not save the image");
+}
+
+async function sendPdf(message, imagePaths) {
+  const { convert: imageToPdf, sizes } = require("image-to-pdf");
+  const output = uniqueTempPath("converted.pdf");
+  try {
+    try {
+      await new Promise((resolve, reject) => {
+        const pdfStream = imageToPdf(imagePaths, sizes.A4);
+        const writeStream = fs.createWriteStream(output);
+        pdfStream.on("error", reject);
+        writeStream.on("error", reject);
+        writeStream.on("finish", resolve);
+        pdfStream.pipe(writeStream);
+      });
+    } catch (error) {
+      await message.sendReply(Lang.FAILED.format(error.message));
+      return false;
+    }
+    await message.client.sendMessage(
+      message.jid,
+      {
+        document: { url: output },
+        mimetype: "application/pdf",
+        fileName: "converted.pdf",
+      },
+      { quoted: message.data },
+    );
+    return true;
+  } finally {
+    await fileSystem.unlink(output).catch(() => {});
+  }
 }
 
 Module(
@@ -57,14 +121,12 @@ Module(
     const prefix = helpPrefix();
 
     if (subCommand === "help") {
-      return await message.sendReply(
-        Lang.HELP.replaceAll("{p}", prefix)
-      );
+      return await message.sendReply(Lang.HELP.replaceAll("{p}", prefix));
     }
 
     const imageInputDirectory = await stagingDir(
       "pdf",
-      accountKey(message.jid, message.sender)
+      accountKey(message.jid, message.sender),
     );
 
     if (subCommand === "delete") {
@@ -72,100 +134,57 @@ Module(
       await message.sendReply(Lang.CLEARED);
     } else if (subCommand === "get") {
       const imageFilePaths = (await imageFiles(imageInputDirectory)).map(
-        (fileName) => path.join(imageInputDirectory, fileName)
+        (fileName) => path.join(imageInputDirectory, fileName),
       );
 
       if (!imageFilePaths.length) {
         return await message.sendReply(Lang.NO_FILES);
       }
 
-      // pdfkit is heavy, only load it when a pdf is actually built
-      const { convert: imageToPdf, sizes } = require("image-to-pdf");
-      const finalPdfOutputPath = uniqueTempPath("converted.pdf");
-      try {
-        await new Promise((resolve, reject) => {
-          const pdfGenerationStream = imageToPdf(imageFilePaths, sizes.A4);
-          const pdfWriteStream = fs.createWriteStream(finalPdfOutputPath);
-          pdfGenerationStream.on("error", reject);
-          pdfWriteStream.on("error", reject);
-          pdfWriteStream.on("finish", resolve);
-          pdfGenerationStream.pipe(pdfWriteStream);
-        });
-      } catch (error) {
-        await fileSystem.unlink(finalPdfOutputPath).catch(() => {});
-        return await message.sendReply(Lang.FAILED.format(error.message));
-      }
-      try {
-        await message.client.sendMessage(
-          message.jid,
-          {
-            document: { url: finalPdfOutputPath },
-            mimetype: "application/pdf",
-            fileName: "converted.pdf",
-          },
-          { quoted: message.data }
-        );
-      } finally {
-        await fileSystem.unlink(finalPdfOutputPath).catch(() => {});
+      if (await sendPdf(message, imageFilePaths))
         await removeDir(imageInputDirectory);
-      }
     } else if (message.reply_message && message.reply_message.album) {
       const albumData = await message.reply_message.download();
       const allImages = albumData.images || [];
-
       try {
-        if (allImages.length === 0)
-          return await message.sendReply(Lang.NO_ALBUM_IMAGES);
-
-        await message.send(
-          Lang.ADDING_ALBUM.format(allImages.length)
-        );
-
-        let added = 0;
+        const images = [];
         for (const file of allImages) {
-          try {
-            const imageBuffer = await fileSystem.readFile(file);
-            const detectedFileType = await getFileType(imageBuffer);
-
-            if (detectedFileType && detectedFileType.mime.startsWith("image")) {
-              await saveImage(imageInputDirectory, imageBuffer);
-              added++;
-            }
-          } catch (err) {
-            console.error("Failed to add album image to PDF:", err);
-          }
+          const buffer = await fileSystem.readFile(file);
+          const type = await getFileType(buffer).catch(() => null);
+          if (!type?.mime.startsWith("image")) continue;
+          const converted = await pdfImage(buffer, type);
+          if (!converted) continue;
+          if (converted !== buffer) await fileSystem.writeFile(file, converted);
+          images.push(file);
         }
-
-        await message.sendReply(
-          Lang.ALBUM_SAVED.format(added).replaceAll("{p}", prefix)
-        );
+        if (!images.length)
+          return await message.sendReply(Lang.NO_ALBUM_IMAGES);
+        await message.send(Lang.MAKING_ALBUM_PDF.format(images.length));
+        await sendPdf(message, images);
       } finally {
         await Promise.all(
           [...allImages, ...(albumData.videos || [])].map((file) =>
-            fileSystem.unlink(file).catch(() => {})
-          )
+            fileSystem.unlink(file).catch(() => {}),
+          ),
         );
       }
     } else if (message.reply_message) {
-      const repliedMessageBuffer = await message.reply_message.download(
-        "buffer"
-      );
+      const repliedMessageBuffer =
+        await message.reply_message.download("buffer");
       const detectedFileType = await getFileType(repliedMessageBuffer);
 
       if (detectedFileType && detectedFileType.mime.startsWith("image")) {
-        const total = await saveImage(imageInputDirectory, repliedMessageBuffer);
+        const image = await pdfImage(repliedMessageBuffer, detectedFileType);
+        if (!image) return await message.sendReply(Lang.BAD_IMAGE);
+        const total = await saveImage(imageInputDirectory, image);
         return await message.sendReply(
-          Lang.SAVED.format(total).replaceAll("{p}", prefix)
+          Lang.SAVED.format(total).replaceAll("{p}", prefix),
         );
       } else {
-        return await message.sendReply(
-          Lang.NEED_IMAGE
-        );
+        return await message.sendReply(Lang.NEED_IMAGE);
       }
     } else {
-      return await message.sendReply(
-        Lang.NEED_REPLY.replaceAll("{p}", prefix)
-      );
+      return await message.sendReply(Lang.NEED_REPLY.replaceAll("{p}", prefix));
     }
-  }
+  },
 );

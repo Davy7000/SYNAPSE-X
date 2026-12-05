@@ -1,3 +1,8 @@
+// Copyright (C) 2021-2026 Sourav K (Twilight)
+//
+// Part of 𝐒𝐘𝐍𝐀𝐏𝐒𝐄-𝐗 모-MD, free software under version 3 of the GNU General Public
+// License with additional terms. See the LICENSE and NOTICE files.
+
 const axios = require("axios");
 const translate = require("@vitalets/google-translate-api");
 
@@ -130,7 +135,7 @@ const malayalamToManglish = (r) => {
         h = a[l];
         r = (r = (r = r.replace(RegExp(l + "്([\\w])", "g"), h + "$1")).replace(
           RegExp(l + "്", "g"),
-          h + "u"
+          h + "u",
         )).replace(RegExp(l, "g"), h + "a");
       }
     }
@@ -196,7 +201,6 @@ const malayalamToManglish = (r) => {
       let a = 0,
         n = RegExp("(" + l(r).join("|") + ")(" + l(o).join("|") + ")", "g");
       null != a;
-
     ) {
       (a = n.exec(e)) && (e = e.replace(RegExp(a[0], "g"), r[a[1]] + o[a[2]]));
     }
@@ -217,7 +221,7 @@ const malayalamToManglish = (r) => {
 const manglishToMalayalam = async (r) => {
   try {
     const { data: e } = await axios.get(
-      `https://inputtools.google.com/request?text=${r}&itc=ml-t-i0-und&num=5&cp=0&cs=1&ie=utf-8&oe=utf-8`
+      `https://inputtools.google.com/request?text=${r}&itc=ml-t-i0-und&num=5&cp=0&cs=1&ie=utf-8&oe=utf-8`,
     );
     return e[1][0][1][0] || false;
   } catch (a) {

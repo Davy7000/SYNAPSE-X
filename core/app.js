@@ -1,3 +1,8 @@
+// Copyright (C) 2021-2026 Sourav K (Twilight)
+//
+// Part of 𝐒𝐘𝐍𝐀𝐏𝐒𝐄-𝐗 모, free software under version 3 of the GNU General Public
+// License with additional terms. See the LICENSE and NOTICE files.
+
 const http = require("http");
 const lifecycle = require("./lifecycle");
 const config = require("../config");
@@ -49,7 +54,7 @@ function createServer(manager) {
       res.end(JSON.stringify(buildStatus(manager)));
     } else {
       res.writeHead(200, { "Content-Type": "text/plain" });
-      res.end("𝐒𝐘𝐍𝐀𝐏𝐒𝐄-𝐗 모   Bot is running!");
+      res.end("𝐒𝐘𝐍𝐀𝐏𝐒𝐄-𝐗 모 Bot is running!");
     }
   });
 }
@@ -60,7 +65,7 @@ async function boot() {
   ensureTempDir();
   startTempSweeper();
   logger.info(`Created temporary directory at ${TEMP_DIR}`);
-  console.log(`𝐒𝐘𝐍𝐀𝐏𝐒𝐄-𝐗 모  -MD v${require("../package.json").version}`);
+  console.log(`𝐒𝐘𝐍𝐀𝐏𝐒𝐄-𝐗 모 v${require("../package.json").version}`);
   console.log(
     `- Configured sessions: ${SESSION.join(", ")}\n- For multiple sessions, set SESSION=session1,session2,session3`,
   );
@@ -88,6 +93,9 @@ async function boot() {
     );
     throw dbError;
   }
+
+  await require("./schedulers").updateBeforeConnect();
+  await require("./session/start-message").recordStartedVersion();
 
   await loadBaileys();
   await require("./handler").ready;

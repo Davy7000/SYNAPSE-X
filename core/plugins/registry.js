@@ -1,10 +1,23 @@
+// Copyright (C) 2021-2026 Sourav K (Twilight)
+//
+// Part of 𝐒𝐘𝐍𝐀𝐏𝐒𝐄-𝐗 모-MD, free software under version 3 of the GNU General Public
+// License with additional terms. See the LICENSE and NOTICE files.
+
 const path = require("path");
 const config = require("../../config");
 
 const commands = [];
 let currentSource = null;
 
-const VALID_EVENTS = ["photo", "image", "text", "button", "group-update", "message", "start"];
+const VALID_EVENTS = [
+  "photo",
+  "image",
+  "text",
+  "button",
+  "group-update",
+  "message",
+  "start",
+];
 
 function escapeRegex(str) {
   return String(str).replace(/[\\^$.*+?()[\]{}|]/g, "\\$&");
@@ -54,7 +67,8 @@ const MAX_CACHED_PREFIXES = 16;
 const patternCache = new Map();
 
 function patternFor(cmd) {
-  if (cmd.rawPattern === undefined || cmd.useHandler === false) return cmd.pattern;
+  if (cmd.rawPattern === undefined || cmd.useHandler === false)
+    return cmd.pattern;
   const prefix = currentHandlerPrefix();
   let byPattern = patternCache.get(prefix);
   if (!byPattern) {
@@ -76,11 +90,17 @@ function commandName(cmd) {
   let source = cmd.rawPattern;
   if (source === undefined) {
     if (cmd.pattern === undefined) return "";
-    source = cmd.pattern instanceof RegExp ? cmd.pattern.source : String(cmd.pattern);
+    source =
+      cmd.pattern instanceof RegExp ? cmd.pattern.source : String(cmd.pattern);
     const prefix = currentHandlerPrefix();
-    if (cmd.useHandler !== false && source.startsWith(prefix)) source = source.slice(prefix.length);
+    if (cmd.useHandler !== false && source.startsWith(prefix))
+      source = source.slice(prefix.length);
   }
-  return String(source).match(/[a-z0-9]+/i)?.[0].toLowerCase() ?? "";
+  return (
+    String(source)
+      .match(/[a-z0-9]+/i)?.[0]
+      .toLowerCase() ?? ""
+  );
 }
 
 function Module(info, func) {
@@ -112,11 +132,18 @@ function Module(info, func) {
     commandInfo.pattern = compilePattern(info);
   }
 
-  // non-enumerable to keep the Object.keys shape plugins expect
   const hidden = (name, value) =>
-    Object.defineProperty(commandInfo, name, { value, enumerable: false, writable: true });
+    Object.defineProperty(commandInfo, name, {
+      value,
+      enumerable: false,
+      writable: true,
+    });
   hidden("source", currentSource);
-  if (typeof info.name === "string" && info.name.trim()) hidden("name", info.name.trim());
+  if (typeof info.name === "string" && info.name.trim())
+    hidden("name", info.name.trim());
+  if (info.bypassQueue) hidden("bypassQueue", true);
+  if (info.status) hidden("status", true);
+  if (info.adminOnly) hidden("adminOnly", true);
   if (commandInfo.pattern !== undefined) {
     hidden("rawPattern", info.pattern);
     hidden("useHandler", info.handler ?? true);

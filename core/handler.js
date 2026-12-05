@@ -1,3 +1,8 @@
+// Copyright (C) 2021-2026 Sourav K (Twilight)
+//
+// Part of 𝐒𝐘𝐍𝐀𝐏𝐒𝐄-𝐗 모-MD, free software under version 3 of the GNU General Public
+// License with additional terms. See the LICENSE and NOTICE files.
+
 const config = require("../config");
 const { GroupUpdate } = require("./constructors");
 require("./string-format");
@@ -6,7 +11,6 @@ const { loadAll } = require("./plugins/loader");
 const { handle } = require("./pipeline");
 const { ownerTarget } = require("./identity");
 
-// resolves once db config, plugins and table sync are done; entry points wait on it
 const ready = loadAll();
 ready.catch((error) => {
   console.error("Failed to load plugins:", error);
@@ -70,14 +74,11 @@ const startEvent = async (client) => {
         error.message,
       );
       try {
-        await client.sendMessage(
-          ownerTarget(client),
-          {
-            text: `\`\`\`START EVENT ERROR (Handler #${index + 1}):\n\n${
-              error.message
-            }\`\`\``,
-          },
-        );
+        await client.sendMessage(ownerTarget(client), {
+          text: `\`\`\`START EVENT ERROR (Handler #${index + 1}):\n\n${
+            error.message
+          }\`\`\``,
+        });
       } catch {}
     }
   };

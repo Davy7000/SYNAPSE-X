@@ -1,3 +1,8 @@
+// Copyright (C) 2021-2026 Sourav K (Twilight)
+//
+// Part of 𝐒𝐘𝐍𝐀𝐏𝐒𝐄-𝐗 모-MD, free software under version 3 of the GNU General Public
+// License with additional terms. See the LICENSE and NOTICE files.
+
 // per-account scoping via hooks: reads see (accountId = current OR NULL), creates get
 // stamped. not covered: raw SQL, increment/aggregate. upsert is wrapped rather than
 // hooked because sequelize builds insert values before beforeUpsert runs.
@@ -10,7 +15,9 @@ function activeAccount(model, action) {
   const store = context.current();
   if (!store) {
     if (process.env.STRICT_SCOPE === "1") {
-      throw new Error(`Scoped model ${model.name} used without a session context (${action})`);
+      throw new Error(
+        `Scoped model ${model.name} used without a session context (${action})`,
+      );
     }
     return null;
   }
@@ -20,22 +27,35 @@ function activeAccount(model, action) {
 
 function isEmptyWhere(where) {
   if (!where) return true;
-  return typeof where === "object" && !Array.isArray(where) && Reflect.ownKeys(where).length === 0;
+  return (
+    typeof where === "object" &&
+    !Array.isArray(where) &&
+    Reflect.ownKeys(where).length === 0
+  );
 }
 
 function restrict(options, accountId) {
   const clause = { [Op.or]: [{ accountId }, { accountId: null }] };
-  options.where = isEmptyWhere(options.where) ? clause : { [Op.and]: [options.where, clause] };
+  options.where = isEmptyWhere(options.where)
+    ? clause
+    : { [Op.and]: [options.where, clause] };
 }
 
 function scoped(model) {
   if (!model.rawAttributes.accountId) {
-    throw new Error(`scoped(${model.name}): the model has no accountId attribute`);
+    throw new Error(
+      `scoped(${model.name}): the model has no accountId attribute`,
+    );
   }
   if (model.options.scopedByAccount) return model;
   model.options.scopedByAccount = true;
 
-  for (const hook of ["beforeFind", "beforeCount", "beforeBulkDestroy", "beforeBulkUpdate"]) {
+  for (const hook of [
+    "beforeFind",
+    "beforeCount",
+    "beforeBulkDestroy",
+    "beforeBulkUpdate",
+  ]) {
     model.addHook(hook, HOOK, (options) => {
       const accountId = activeAccount(model, hook);
       if (!accountId) return;
@@ -47,21 +67,24 @@ function scoped(model) {
 
   model.addHook("beforeCreate", HOOK, (instance) => {
     const accountId = activeAccount(model, "create");
-    if (accountId && instance.get("accountId") == null) instance.set("accountId", accountId);
+    if (accountId && instance.get("accountId") == null)
+      instance.set("accountId", accountId);
   });
 
   model.addHook("beforeBulkCreate", HOOK, (instances) => {
     const accountId = activeAccount(model, "bulkCreate");
     if (!accountId) return;
     for (const instance of instances) {
-      if (instance.get("accountId") == null) instance.set("accountId", accountId);
+      if (instance.get("accountId") == null)
+        instance.set("accountId", accountId);
     }
   });
 
   const upsert = model.upsert;
   model.upsert = function scopedUpsert(values, options) {
     const accountId = activeAccount(model, "upsert");
-    if (accountId && values && values.accountId == null) values = { ...values, accountId };
+    if (accountId && values && values.accountId == null)
+      values = { ...values, accountId };
     return upsert.call(this, values, options);
   };
 
@@ -70,6 +93,8 @@ function scoped(model) {
 
 // index name must match 002-add-account-id or sync() adds a duplicate
 const accountColumn = { type: DataTypes.STRING, allowNull: true };
-const accountOptions = (table) => ({ indexes: [{ name: `${table}_account_id`, fields: ["accountId"] }] });
+const accountOptions = (table) => ({
+  indexes: [{ name: `${table}_account_id`, fields: ["accountId"] }],
+});
 
 module.exports = { scoped, accountColumn, accountOptions };

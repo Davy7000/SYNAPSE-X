@@ -1,10 +1,24 @@
+// Copyright (C) 2021-2026 Sourav K (Twilight)
+//
+// Part of 𝐒𝐘𝐍𝐀𝐏𝐒𝐄-𝐗 모-MD, free software under version 3 of the GNU General Public
+// License with additional terms. See the LICENSE and NOTICE files.
+
 const { loadBaileys } = require("../../helpers");
 
 // re-sends a stored message. { legacy: true } keeps the deprecated Message#forwardMessage
 // contextInfo behaviour (options replace the generated contextInfo instead of merging).
-async function forwardMessage(client, jid, message, options = {}, { legacy = false } = {}) {
-  const { generateForwardMessageContent, getContentType, generateWAMessageFromContent } =
-    await loadBaileys();
+async function forwardMessage(
+  client,
+  jid,
+  message,
+  options = {},
+  { legacy = false } = {},
+) {
+  const {
+    generateForwardMessageContent,
+    getContentType,
+    generateWAMessageFromContent,
+  } = await loadBaileys();
   let vtype;
   let mtype = getContentType(message.message);
 
@@ -25,7 +39,11 @@ async function forwardMessage(client, jid, message, options = {}, { legacy = fal
     };
   }
 
-  if (options.mentions && message.message[mtype] && typeof message.message[mtype] === "object") {
+  if (
+    options.mentions &&
+    message.message[mtype] &&
+    typeof message.message[mtype] === "object"
+  ) {
     message.message[mtype].contextInfo = {
       ...message.message[mtype].contextInfo,
       mentionedJid: options.mentions,

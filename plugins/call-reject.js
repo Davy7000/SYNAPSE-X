@@ -1,3 +1,8 @@
+// Copyright (C) 2021-2026 Sourav K (Twilight)
+//
+// Part of 𝐒𝐘𝐍𝐀𝐏𝐒𝐄-𝐗 모-MD, free software under version 3 of the GNU General Public
+// License with additional terms. See the LICENSE and NOTICE files.
+
 const { Module } = require("../main");
 const config = require("../config");
 const { helpPrefix } = require("../core/plugins/registry");
@@ -16,7 +21,8 @@ Module(
   async (message, match) => {
     const input = match[1]?.trim();
     const p = helpPrefix();
-    const say = (text, ...args) => message.sendReply(text.format(...args).replaceAll("{p}", p));
+    const say = (text, ...args) =>
+      message.sendReply(text.format(...args).replaceAll("{p}", p));
     const whitelist = () =>
       config.ALLOWED_CALLS
         ? config.ALLOWED_CALLS.split(",")
@@ -29,7 +35,7 @@ Module(
         Lang.HELP,
         config.REJECT_CALLS ? Lang.ENABLED : Lang.DISABLED,
         config.CALL_REJECT_MESSAGE ? Lang.SET : Lang.NOT_SET,
-        config.ALLOWED_CALLS ? config.ALLOWED_CALLS.split(",").length : 0
+        config.ALLOWED_CALLS ? config.ALLOWED_CALLS.split(",").length : 0,
       );
     }
 
@@ -152,7 +158,10 @@ Module(
       case "msg":
       case "message":
         if (!rest) {
-          return await say(Lang.MSG_HELP, config.CALL_REJECT_MESSAGE || Lang.MSG_NOT_SET);
+          return await say(
+            Lang.MSG_HELP,
+            config.CALL_REJECT_MESSAGE || Lang.MSG_NOT_SET,
+          );
         }
 
         if (rest.toLowerCase() === "off" || rest.toLowerCase() === "disable") {
@@ -168,5 +177,5 @@ Module(
         await say(Lang.INVALID);
         break;
     }
-  }
+  },
 );

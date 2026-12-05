@@ -1,4 +1,9 @@
-const { isAdmin, timeSince } = require("./utils");
+// Copyright (C) 2021-2026 Sourav K (Twilight)
+//
+// Part of 𝐒𝐘𝐍𝐀𝐏𝐒𝐄-𝐗 모-MD, free software under version 3 of the GNU General Public
+// License with additional terms. See the LICENSE and NOTICE files.
+
+const { isAdmin, timeSince, kickMember } = require("./utils");
 const { Module } = require("../main");
 const { isOwner } = require("../core/identity");
 const { helpPrefix } = require("../core/plugins/registry");
@@ -42,15 +47,14 @@ Module(
     use: "group",
   },
   async (message, match) => {
-    if (!message.isGroup)
-      return await message.sendReply(Lang.GROUP_ONLY);
+    if (!message.isGroup) return await message.sendReply(Lang.GROUP_ONLY);
 
     if (message.fromOwner) {
       var users = (
         await message.client.groupMetadata(message.jid)
       ).participants.map((e) => e.id);
       if (message.mention?.[0]) users = message.mention;
-      if (message.reply_message && !message.mention?.length)
+      if (message.reply_message?.jid && !message.mention?.length)
         users = [message.reply_message?.jid];
 
       let userStats = await fetchFromStore(message.jid);
@@ -67,13 +71,11 @@ Module(
       }
 
       usersWithMessages.sort(
-        (a, b) => b.stat.totalMessages - a.stat.totalMessages
+        (a, b) => b.stat.totalMessages - a.stat.totalMessages,
       );
 
       if (usersWithMessages.length === 0) {
-        return await message.sendReply(
-          Lang.NO_MEMBERS
-        );
+        return await message.sendReply(Lang.NO_MEMBERS);
       }
 
       let final_msg = Lang.MSGS_HEADER.format(usersWithMessages.length);
@@ -82,7 +84,8 @@ Module(
         let user = userObj.jid;
         let userStat = userObj.stat;
         let count = userStat.totalMessages;
-        let name = userStat.User?.name?.replace(/[\r\n]+/gm, "") || Lang.UNKNOWN;
+        let name =
+          userStat.User?.name?.replace(/[\r\n]+/gm, "") || Lang.UNKNOWN;
         let lastMsg = timeSince(userStat.lastMessageAt);
         let types_msg = "\n";
         if (userStat.textMessages > 0)
@@ -97,12 +100,18 @@ Module(
           types_msg += Lang.STICKER.format(userStat.stickerMessages);
         if (userStat.otherMessages > 0)
           types_msg += Lang.OTHERS.format(userStat.otherMessages);
-        final_msg += Lang.MSGS_ITEM.format(user.split("@")[0], name, count, lastMsg, types_msg);
+        final_msg += Lang.MSGS_ITEM.format(
+          user.split("@")[0],
+          name,
+          count,
+          lastMsg,
+          types_msg,
+        );
       }
 
       return await message.sendReply(final_msg);
     }
-  }
+  },
 );
 
 Module(
@@ -114,13 +123,12 @@ Module(
     use: "group",
   },
   async (message, match) => {
-    if (!message.isGroup)
-      return await message.sendReply(Lang.GROUP_ONLY);
+    if (!message.isGroup) return await message.sendReply(Lang.GROUP_ONLY);
 
     if (message.fromOwner) {
       if (!match[1]) {
         return await message.sendReply(
-          Lang.INACTIVE_HELP.replaceAll("{p}", helpPrefix())
+          Lang.INACTIVE_HELP.replaceAll("{p}", helpPrefix()),
         );
       }
 
@@ -132,17 +140,12 @@ Module(
 
       const cutoffDate = parseDuration(durationStr);
       if (!cutoffDate) {
-        return await message.sendReply(
-          Lang.BAD_DURATION
-        );
+        return await message.sendReply(Lang.BAD_DURATION);
       }
 
       if (shouldKick) {
         var admin = await isAdmin(message);
-        if (!admin)
-          return await message.sendReply(
-            Lang.NEED_ADMIN
-          );
+        if (!admin) return await message.sendReply(Lang.NEED_ADMIN);
       }
 
       const groupMetadata = await message.client.groupMetadata(message.jid);
@@ -159,10 +162,12 @@ Module(
       if (shouldKick && dataWarning && !force) {
         return await message.sendReply(
           Lang.NOT_KICKING.format(
-            dataStart ? Lang.DATA_GOES_BACK.format(timeSince(dataStart)) : Lang.DATA_EMPTY,
+            dataStart
+              ? Lang.DATA_GOES_BACK.format(timeSince(dataStart))
+              : Lang.DATA_EMPTY,
             durationStr,
-            durationStr
-          ).replaceAll("{p}", helpPrefix())
+            durationStr,
+          ).replaceAll("{p}", helpPrefix()),
         );
       }
 
@@ -173,7 +178,8 @@ Module(
         if (!userStat || !userStat.lastMessageAt) {
           inactiveMembers.push({
             jid: user,
-            name: userStat?.User?.name?.replace(/[\r\n]+/gm, "") || Lang.UNKNOWN,
+            name:
+              userStat?.User?.name?.replace(/[\r\n]+/gm, "") || Lang.UNKNOWN,
             lastMessage: Lang.NEVER,
             totalMessages: userStat?.totalMessages || 0,
           });
@@ -182,7 +188,8 @@ Module(
           if (lastMessageDate < cutoffDate) {
             inactiveMembers.push({
               jid: user,
-              name: userStat.User?.name?.replace(/[\r\n]+/gm, "") || Lang.UNKNOWN,
+              name:
+                userStat.User?.name?.replace(/[\r\n]+/gm, "") || Lang.UNKNOWN,
               lastMessage: timeSince(userStat.lastMessageAt),
               totalMessages: userStat.totalMessages,
             });
@@ -193,23 +200,26 @@ Module(
       if (shouldKick) {
         inactiveMembers = inactiveMembers.filter((member) => {
           const participant = groupMetadata.participants.find(
-            (p) => p.id === member.jid
+            (p) => p.id === member.jid,
           );
           return !participant?.admin && !isOwner(member.jid, message.client);
         });
       }
 
       if (inactiveMembers.length === 0) {
-        return await message.sendReply(
-          Lang.NO_INACTIVE.format(durationStr)
-        );
+        return await message.sendReply(Lang.NO_INACTIVE.format(durationStr));
       }
 
-      let responseMsg = Lang.INACTIVE_HEADER.format(durationStr, inactiveMembers.length);
+      let responseMsg = Lang.INACTIVE_HEADER.format(
+        durationStr,
+        inactiveMembers.length,
+      );
 
       if (dataWarning) {
         responseMsg += Lang.DATA_WARNING.format(
-          dataStart ? Lang.DATA_FROM.format(timeSince(dataStart)) : Lang.DATA_NONE
+          dataStart
+            ? Lang.DATA_FROM.format(timeSince(dataStart))
+            : Lang.DATA_NONE,
         );
       }
 
@@ -240,16 +250,13 @@ Module(
         for (let member of inactiveMembers) {
           try {
             await new Promise((r) => setTimeout(r, 2000));
-            await message.client.groupParticipantsUpdate(
-              message.jid,
-              [member.jid],
-              "remove"
-            );
+            if (!(await kickMember(message.client, message.jid, member.jid)))
+              continue;
             kickCount++;
 
             if (kickCount % 5 === 0) {
               await message.send(
-                Lang.KICK_PROGRESS.format(kickCount, inactiveMembers.length)
+                Lang.KICK_PROGRESS.format(kickCount, inactiveMembers.length),
               );
             }
           } catch (error) {
@@ -258,12 +265,18 @@ Module(
         }
 
         return await message.send(
-          Lang.KICK_DONE.format(kickCount, inactiveMembers.length)
+          Lang.KICK_DONE.format(kickCount, inactiveMembers.length),
         );
       } else {
         for (let i = 0; i < inactiveMembers.length; i++) {
           const member = inactiveMembers[i];
-          responseMsg += Lang.INACTIVE_ITEM.format(i + 1, member.jid.split("@")[0], member.name, member.lastMessage, member.totalMessages);
+          responseMsg += Lang.INACTIVE_ITEM.format(
+            i + 1,
+            member.jid.split("@")[0],
+            member.name,
+            member.lastMessage,
+            member.totalMessages,
+          );
         }
 
         responseMsg += Lang.KICK_HINT.format(helpPrefix(), durationStr);
@@ -274,7 +287,7 @@ Module(
         });
       }
     }
-  }
+  },
 );
 
 Module(
@@ -297,7 +310,7 @@ Module(
           isGlobal = true;
 
           const limitArg = args.find(
-            (arg) => arg !== "global" && !isNaN(parseInt(arg))
+            (arg) => arg !== "global" && !isNaN(parseInt(arg)),
           );
           if (limitArg) {
             const parsedLimit = parseInt(limitArg);
@@ -314,9 +327,7 @@ Module(
           } else if (parsedLimit > 50) {
             return await message.sendReply(Lang.MAX_LIMIT);
           } else if (parsedLimit <= 0) {
-            return await message.sendReply(
-              Lang.BAD_LIMIT
-            );
+            return await message.sendReply(Lang.BAD_LIMIT);
           }
         }
       }
@@ -338,9 +349,7 @@ Module(
         }
 
         if (topUsers.length === 0) {
-          return await message.sendReply(
-            Lang.NO_USER_DATA.format(scopeText)
-          );
+          return await message.sendReply(Lang.NO_USER_DATA.format(scopeText));
         }
 
         let responseMsg = Lang.USERS_HEADER.format(topUsers.length, scopeText);
@@ -351,7 +360,14 @@ Module(
           const name = user.name?.replace(/[\r\n]+/gm, "") || Lang.UNKNOWN;
           const lastMessage = timeSince(user.lastMessageAt);
 
-          responseMsg += Lang.USERS_ITEM.format(rank, user.jid.split("@")[0], name, user.totalMessages, isGlobal ? Lang.ACROSS_ALL : "", lastMessage);
+          responseMsg += Lang.USERS_ITEM.format(
+            rank,
+            user.jid.split("@")[0],
+            name,
+            user.totalMessages,
+            isGlobal ? Lang.ACROSS_ALL : "",
+            lastMessage,
+          );
         }
 
         if (isGlobal) {
@@ -368,10 +384,8 @@ Module(
         });
       } catch (error) {
         console.error("Error in users command:", error);
-        return await message.sendReply(
-          Lang.USERS_FAILED
-        );
+        return await message.sendReply(Lang.USERS_FAILED);
       }
     }
-  }
+  },
 );

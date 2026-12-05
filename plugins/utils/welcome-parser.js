@@ -1,22 +1,26 @@
+// Copyright (C) 2021-2026 Sourav K (Twilight)
+//
+// Part of 𝐒𝐘𝐍𝐀𝐏𝐒𝐄-𝐗 모-MD, free software under version 3 of the GNU General Public
+// License with additional terms. See the LICENSE and NOTICE files.
+
 const { getBuffer } = require("./misc");
 
 async function parseWelcomeMessage(template, messageObject, participants = []) {
   if (!template || !messageObject) return null;
   try {
     const groupMetadata = await messageObject.client.groupMetadata(
-      messageObject.jid
+      messageObject.jid,
     );
     const participantCount = groupMetadata.participants.length;
-    const first = participants[0];
-    const participant = typeof first === "string" ? first : first?.id;
-    let participantNumber = "";
-    let participantName = "";
-    if (participant) {
-      participantNumber = participant.split("@")[0];
-      participantName = participantNumber;
-    }
+    const ids = participants
+      .map((entry) => (typeof entry === "string" ? entry : entry?.id))
+      .filter(Boolean);
+    const participant = ids[0];
+    const numbers = ids.map((id) => id.split("@")[0]);
+    const participantNumber = numbers.map((n) => `@${n}`).join(" ");
+    const participantName = numbers.join(", ");
     let parsedMessage = template
-      .replace(/\$mention/g, `@${participantNumber}`)
+      .replace(/\$mention/g, participantNumber)
       .replace(/\$user/g, participantName)
       .replace(/\$group/g, groupMetadata.subject || "Unknown Group")
       .replace(/\$desc/g, groupMetadata.desc || "No description")
@@ -29,7 +33,7 @@ async function parseWelcomeMessage(template, messageObject, participants = []) {
       try {
         const ppUrl = await messageObject.client.profilePictureUrl(
           participant,
-          "image"
+          "image",
         );
         if (ppUrl) {
           profilePicBuffer = await getBuffer(ppUrl);
@@ -40,7 +44,7 @@ async function parseWelcomeMessage(template, messageObject, participants = []) {
           console.log("Attempting fallback to group picture...");
           const gppUrl = await messageObject.client.profilePictureUrl(
             messageObject.jid,
-            "image"
+            "image",
           );
           if (gppUrl) {
             profilePicBuffer = await getBuffer(gppUrl);
@@ -56,7 +60,7 @@ async function parseWelcomeMessage(template, messageObject, participants = []) {
       try {
         const gppUrl = await messageObject.client.profilePictureUrl(
           messageObject.jid,
-          "image"
+          "image",
         );
         if (gppUrl) {
           groupPicBuffer = await getBuffer(gppUrl);
@@ -68,7 +72,7 @@ async function parseWelcomeMessage(template, messageObject, participants = []) {
     }
     return {
       text: parsedMessage,
-      mentions: participant ? [participant] : [],
+      mentions: ids,
       profilePic: profilePicBuffer,
       groupPic: groupPicBuffer,
     };

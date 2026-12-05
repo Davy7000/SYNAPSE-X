@@ -1,3 +1,8 @@
+// Copyright (C) 2021-2026 Sourav K (Twilight)
+//
+// Part of 𝐒𝐘𝐍𝐀𝐏𝐒𝐄-𝐗 모-MD, free software under version 3 of the GNU General Public
+// License with additional terms. See the LICENSE and NOTICE files.
+
 const { Module } = require("../main");
 const {
   pinterestSearch,
@@ -11,7 +16,11 @@ const axios = require("axios");
 const { getString } = require("./utils/lang");
 const Lang = getString("social");
 
-const INSTAGRAM_HOSTS = new Set(["instagram.com", "www.instagram.com", "instagr.am"]);
+const INSTAGRAM_HOSTS = new Set([
+  "instagram.com",
+  "www.instagram.com",
+  "instagr.am",
+]);
 
 function hostOf(url) {
   try {
@@ -23,7 +32,8 @@ function hostOf(url) {
 
 // share links redirect to the post; only Instagram's own hosts are followed, at every hop
 async function checkRedirect(url) {
-  if (!INSTAGRAM_HOSTS.has(hostOf(url)) || !url.split("/").includes("share")) return url;
+  if (!INSTAGRAM_HOSTS.has(hostOf(url)) || !url.split("/").includes("share"))
+    return url;
   try {
     const res = await axios.get(url, {
       timeout: 10000,
@@ -48,12 +58,10 @@ Module(
   },
   async (message, match) => {
     let mediaLinks = match[1] || message.reply_message?.text;
-    if (!mediaLinks)
-      return await message.sendReply(Lang.NEED_INSTA);
+    if (!mediaLinks) return await message.sendReply(Lang.NEED_INSTA);
 
     const allUrls = mediaLinks.match(/\bhttps?:\/\/\S+/gi) || [];
-    if (!allUrls.length)
-      return await message.sendReply(Lang.NEED_INSTA);
+    if (!allUrls.length) return await message.sendReply(Lang.NEED_INSTA);
 
     const instagramUrls = [];
     const instagramRegex =
@@ -96,10 +104,7 @@ Module(
         }
       }
 
-      if (!allMediaUrls.length)
-        return await message.sendReply(
-          Lang.WRONG
-        );
+      if (!allMediaUrls.length) return await message.sendReply(Lang.WRONG);
 
       if (allMediaUrls.length === 1) {
         return await message.sendMessage(
@@ -109,7 +114,7 @@ Module(
             : "video",
           {
             quoted: quotedMessage,
-          }
+          },
         );
       }
 
@@ -122,15 +127,13 @@ Module(
       return await message.client.albumMessage(
         message.jid,
         albumObject,
-        message.data
+        message.data,
       );
     } catch (err) {
       console.error("Insta command error:", err?.message || err);
-      return await message.sendReply(
-        Lang.WRONG
-      );
+      return await message.sendReply(Lang.WRONG);
     }
-  }
+  },
 );
 
 Module(
@@ -141,9 +144,7 @@ Module(
     use: "download",
   },
   async (message, match) => {
-    let videoLink = !message.reply_message?.message
-      ? match[1]
-      : message.reply_message.message;
+    let videoLink = match[1] || message.reply_message?.message;
 
     if (/\bhttps?:\/\/\S+/gi.test(videoLink)) {
       videoLink = videoLink.match(/\bhttps?:\/\/\S+/gi)[0];
@@ -154,11 +155,9 @@ Module(
       return await message.sendReply({ url }, "video");
     } catch (e) {
       console.error("Facebook download error:", e.message);
-      return await message.sendReply(
-        Lang.WRONG
-      );
+      return await message.sendReply(Lang.WRONG);
     }
-  }
+  },
 );
 
 Module(
@@ -191,11 +190,11 @@ Module(
         accountInfo.following,
         accountInfo.bio,
         accountInfo.is_private ? Lang.YES : Lang.NO,
-        accountInfo.posts
+        accountInfo.posts,
       ),
       quoted: message.data,
     });
-  }
+  },
 );
 
 Module(
@@ -216,8 +215,7 @@ Module(
         userIdentifier.includes("/p/"))
     )
       return;
-    if (!userIdentifier)
-      return await message.sendReply(Lang.NEED_STORY);
+    if (!userIdentifier) return await message.sendReply(Lang.NEED_STORY);
 
     userIdentifier = !/\bhttps?:\/\/\S+/gi.test(userIdentifier)
       ? `https://instagram.com/stories/${userIdentifier}/`
@@ -233,7 +231,7 @@ Module(
     if (storyData.length === 1)
       return await message.sendReply(
         { url: storyData[0] },
-        /\.(jpg|jpeg|png|webp)(\?|$)/i.test(storyData[0]) ? "image" : "video"
+        /\.(jpg|jpeg|png|webp)(\?|$)/i.test(storyData[0]) ? "image" : "video",
       );
     userIdentifier = userIdentifier
       .replace("https://instagram.com/stories/", "")
@@ -247,9 +245,9 @@ Module(
     return await message.client.albumMessage(
       message.jid,
       albumObject,
-      message.data
+      message.data,
     );
-  }
+  },
 );
 
 Module(
@@ -261,8 +259,7 @@ Module(
   },
   async (message, match) => {
     let userQuery = match[1] !== "" ? match[1] : message.reply_message.text;
-    if (!userQuery)
-      return await message.sendReply(Lang.NEED_PIN);
+    if (!userQuery) return await message.sendReply(Lang.NEED_PIN);
 
     if (/\bhttps?:\/\/\S+/gi.test(userQuery)) {
       userQuery = userQuery.match(/\bhttps?:\/\/\S+/gi)[0];
@@ -279,17 +276,21 @@ Module(
         !pinterestResult.status ||
         !pinterestResult.result
       )
-        return await message.sendReply(
-          Lang.PIN_NO_MEDIA
-        );
+        return await message.sendReply(Lang.PIN_NO_MEDIA);
 
       const url = pinterestResult.result;
       const quotedMessage = message.reply_message
         ? message.quoted
         : message.data;
-      await message.sendMessage({ url }, "video", { quoted: quotedMessage });
+      const type = /\.(jpg|jpeg|png|webp|heic)(\?|$)/i.test(url)
+        ? "image"
+        : "video";
+      await message.sendMessage({ url }, type, { quoted: quotedMessage });
     } else {
-      let desiredCount = Math.min(Math.max(parseInt(userQuery.split(",")[1]) || 5, 1), 10);
+      let desiredCount = Math.min(
+        Math.max(parseInt(userQuery.split(",")[1]) || 5, 1),
+        10,
+      );
       let searchQuery = userQuery.split(",")[0] || userQuery;
       let searchResults;
       try {
@@ -300,14 +301,12 @@ Module(
         searchResults = res.result;
       } catch (err) {
         console.error("pinterestSearch error:", err?.message || err);
-        return await message.sendReply(
-          Lang.PIN_SEARCH_ERROR
-        );
+        return await message.sendReply(Lang.PIN_SEARCH_ERROR);
       }
 
       const toDownload = Math.min(desiredCount, searchResults.length);
       await message.sendReply(
-        Lang.PIN_DOWNLOADING.format(toDownload, searchQuery)
+        Lang.PIN_DOWNLOADING.format(toDownload, searchQuery),
       );
 
       const imagesToSend = searchResults
@@ -318,12 +317,12 @@ Module(
         await message.client.albumMessage(
           message.jid,
           imagesToSend,
-          message.data
+          message.data,
         );
       } catch (error) {
         console.log(
           "Album send failed, falling back to individual sends:",
-          error
+          error,
         );
         for (const url of searchResults.slice(0, toDownload)) {
           try {
@@ -331,13 +330,13 @@ Module(
           } catch (error) {
             console.error(
               "Error downloading pinterest item:",
-              error?.message || error
+              error?.message || error,
             );
           }
         }
       }
     }
-  }
+  },
 );
 
 Module(
@@ -357,9 +356,9 @@ Module(
       downloadResult = await tiktok(videoLink);
       await message.sendReply(downloadResult, "video");
     } catch (error) {
-      return await message.sendReply(
-        Lang.WRONG
-      );
+      return await message.sendReply(Lang.WRONG);
     }
-  }
+  },
 );
+
+module.exports = { checkRedirect };

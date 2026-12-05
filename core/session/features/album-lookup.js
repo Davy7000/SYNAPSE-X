@@ -1,5 +1,14 @@
+// Copyright (C) 2021-2026 Sourav K (Twilight)
+//
+// Part of 𝐒𝐘𝐍𝐀𝐏𝐒𝐄-𝐗 모-MD, free software under version 3 of the GNU General Public
+// License with additional terms. See the LICENSE and NOTICE files.
+
 const { logger } = require("../../../config");
-const { getFullMessage, AntiDeleteCache, reviveBuffers } = require("../../store");
+const {
+  getFullMessage,
+  AntiDeleteCache,
+  reviveBuffers,
+} = require("../../store");
 
 async function getAlbumMessages(bot, albumMessageId) {
   let expectedImageCount = 0;
@@ -29,16 +38,11 @@ async function getAlbumMessages(bot, albumMessageId) {
   if (!expectedImageCount && !expectedVideoCount) {
     try {
       const dbResult = await getFullMessage(albumMessageId);
-      if (
-        dbResult.found &&
-        dbResult.messageData?.message?.albumMessage
-      ) {
+      if (dbResult.found && dbResult.messageData?.message?.albumMessage) {
         expectedImageCount =
-          dbResult.messageData.message.albumMessage
-            .expectedImageCount || 0;
+          dbResult.messageData.message.albumMessage.expectedImageCount || 0;
         expectedVideoCount =
-          dbResult.messageData.message.albumMessage
-            .expectedVideoCount || 0;
+          dbResult.messageData.message.albumMessage.expectedVideoCount || 0;
         albumTimestamp = dbResult.messageData.messageTimestamp || 0;
         parentRemoteJid = dbResult.messageData.key?.remoteJid;
         parentFromMe = dbResult.messageData.key?.fromMe || false;
@@ -71,8 +75,8 @@ async function getAlbumMessages(bot, albumMessageId) {
     for (const key of cacheKeys) {
       const msg = bot.messageCache.get(key);
       if (
-        msg?.message?.messageContextInfo?.messageAssociation
-          ?.parentMessageKey?.id === albumMessageId
+        msg?.message?.messageContextInfo?.messageAssociation?.parentMessageKey
+          ?.id === albumMessageId
       ) {
         childMessages.push(msg);
       }
@@ -155,12 +159,8 @@ async function getAlbumMessages(bot, albumMessageId) {
     } else {
       try {
         const { Op } = require("sequelize");
-        const startTime = new Date(
-          (albumTimestamp - TIMESTAMP_WINDOW) * 1000,
-        );
-        const endTime = new Date(
-          (albumTimestamp + TIMESTAMP_WINDOW) * 1000,
-        );
+        const startTime = new Date((albumTimestamp - TIMESTAMP_WINDOW) * 1000);
+        const endTime = new Date((albumTimestamp + TIMESTAMP_WINDOW) * 1000);
 
         const dbMessages = await AntiDeleteCache.findAll({
           where: {
@@ -216,10 +216,7 @@ async function getAlbumMessages(bot, albumMessageId) {
           { session: bot.sessionId, msgId: msg.key.id },
           `fallback matched image child for album ${albumMessageId}`,
         );
-      } else if (
-        msg.message?.videoMessage &&
-        addedVideos < neededVideos
-      ) {
+      } else if (msg.message?.videoMessage && addedVideos < neededVideos) {
         videos.push(msg);
         childMessages.push(msg);
         addedVideos++;

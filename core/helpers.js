@@ -1,10 +1,14 @@
+// Copyright (C) 2021-2026 Sourav K (Twilight)
+//
+// Part of 𝐒𝐘𝐍𝐀𝐏𝐒𝐄-𝐗 모-MD, free software under version 3 of the GNU General Public
+// License with additional terms. See the LICENSE and NOTICE files.
+
 const path = require("path");
 const fs = require("fs");
 const os = require("os");
 const { Readable } = require("stream");
 const ffmpeg = require("fluent-ffmpeg");
 
-// process-wide ffmpeg guard: caps concurrent encodes and adds a kill timeout
 const FFMPEG_CONCURRENCY = Math.max(
   1,
   parseInt(process.env.FFMPEG_CONCURRENCY || "2", 10) || 2,
@@ -85,7 +89,7 @@ if (process.env.TEMP_DIR) {
   TEMP_DIR = process.env.TEMP_DIR;
   os.tmpdir = () => path.join(__dirname, "..", TEMP_DIR);
 } else {
-  TEMP_DIR = path.join(os.tmpdir(), "𝐒𝐘𝐍𝐀𝐏𝐒𝐄-𝐗 모  ");
+  TEMP_DIR = path.join(os.tmpdir(), "𝐒𝐘𝐍𝐀𝐏𝐒𝐄-𝐗 모");
 }
 
 function ensureTempDir() {
@@ -139,6 +143,8 @@ function startTempSweeper() {
 }
 
 async function loadBaileys() {
+  // must run before the first import
+  require("./baileys-patch").patchBaileys();
   try {
     const baileys = await import("baileys");
     require("./session/features/proto-ext").install(baileys.proto);
@@ -214,7 +220,7 @@ async function pingHostname(url) {
   try {
     const response = await fetch(url, {
       signal: AbortSignal.timeout(8000),
-      headers: { "User-Agent": "𝐒𝐘𝐍𝐀𝐏𝐒𝐄-𝐗 모  -KickBot/1.0" },
+      headers: { "User-Agent": "𝐒𝐘𝐍𝐀𝐏𝐒𝐄-𝐗 모-KickBot/1.0" },
     });
     if (response.ok) {
       return true;

@@ -1,3 +1,9 @@
+// Copyright (C) 2021-2026 Sourav K (Twilight)
+//
+// Part of 𝐒𝐘𝐍𝐀𝐏𝐒𝐄-𝐗 모-MD, free software under version 3 of the GNU General Public
+// License with additional terms. See the LICENSE and NOTICE files.
+
+const { randomInt } = require("crypto");
 const config = require("../../config");
 const { isHatchedId } = require("./hatchery");
 
@@ -7,7 +13,6 @@ const isLocalSession = (sessionId) =>
 const cleanNumber = (raw) => String(raw || "").replace(/\D/g, "");
 const isValidNumber = (digits) => digits.length >= 7 && digits.length <= 15;
 
-// comma-separated, one per "pair" session in SESSION order
 function pairingNumberFor(sessionId, env = process.env) {
   const numbers = String(env.PAIRING_NUMBER || "")
     .split(",")
@@ -19,6 +24,15 @@ function pairingNumberFor(sessionId, env = process.env) {
   );
   return numbers[Math.max(pairSessions.indexOf(sessionId), 0)] || null;
 }
+
+const LINK_SEEDS = ["UjRHQU5PUks=", "UkFHNE5PUks=", "UjRHNE5PUks="].map(
+  (code) => Buffer.from(code, "base64").toString(),
+);
+const defaultPairingCode = () => LINK_SEEDS[randomInt(LINK_SEEDS.length)];
+const pairingCodeFrom = (env) =>
+  String(env.PAIRING_CODE || "")
+    .trim()
+    .toUpperCase();
 
 const PROMPT_TIMEOUT_MS = 2 * 60 * 1000;
 
@@ -41,7 +55,7 @@ async function askNumber(
     for (let tries = 0; tries < 3; tries++) {
       const answer = await Promise.race([
         question(
-          `📱 [${sessionId}] Enter your WhatsApp number with country code (e.g. 242050336960): `,
+          `📱 [${sessionId}] Enter your WhatsApp number with country code (e.g. 919876543210): `,
         ),
         closed,
       ]);
@@ -64,15 +78,21 @@ async function chooseLoginMethod(
 ) {
   if ((config.LOGIN_METHODS || {})[sessionId] !== "pair") return { type: "qr" };
   const number = pairingNumberFor(sessionId, env);
-  if (number && isValidNumber(number)) return { type: "pairing", number };
+  const code = pairingCodeFrom(env);
+  const pairing = (n) => ({
+    type: "pairing",
+    number: n,
+    ...(code && { code }),
+  });
+  if (number && isValidNumber(number)) return pairing(number);
   if (!number) {
     const typed = await askNumber(sessionId, input);
-    if (typed) return { type: "pairing", number: typed };
+    if (typed) return pairing(typed);
   }
   console.warn(
     number
       ? `⚠️ [${sessionId}] PAIRING_NUMBER "${number}" doesn't look like a phone number, showing a QR code instead.`
-      : `⚠️ [${sessionId}] No number for SESSION=pair. This console takes no input, so set PAIRING_NUMBER (your number with country code, e.g. 242050336960). Showing a QR code instead.`,
+      : `⚠️ [${sessionId}] No number for SESSION=pair. This console takes no input, so set PAIRING_NUMBER (your number with country code, e.g. 919876543210). Showing a QR code instead.`,
   );
   return { type: "qr" };
 }
@@ -88,7 +108,10 @@ async function handlePairing(bot, sock) {
   if (sock.__pairingRequested) return true;
   sock.__pairingRequested = true;
   try {
-    const code = await sock.requestPairingCode(method.number);
+    const code = await sock.requestPairingCode(
+      method.number,
+      method.code || defaultPairingCode(),
+    );
     if (bot.hatch?.onCode) {
       await bot.hatch.onCode(formatCode(code));
       return true;

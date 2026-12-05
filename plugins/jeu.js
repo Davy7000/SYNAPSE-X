@@ -59,7 +59,7 @@ const quizData = [
 
 Module({
     pattern: 'jeu',
-    fromMe: false,
+    fromMe: true,
     desc: 'Lance un quiz de 5 questions avec inscriptions',
     type: 'fun'
 }, async (message) => {

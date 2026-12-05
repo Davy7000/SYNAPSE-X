@@ -1,3 +1,8 @@
+// Copyright (C) 2021-2026 Sourav K (Twilight)
+//
+// Part of 𝐒𝐘𝐍𝐀𝐏𝐒𝐄-𝐗 모-MD, free software under version 3 of the GNU General Public
+// License with additional terms. See the LICENSE and NOTICE files.
+
 const config = require("../config");
 const context = require("./context");
 const { isGroup: isGroupJid } = require("./identity");
@@ -61,12 +66,10 @@ const User = config.sequelize.define(
   },
 );
 
-// anti-delete cache, kept 48h
 const AntiDeleteCache = config.sequelize.define(
   "AntiDeleteCache",
   {
     accountId: accountColumn,
-    // <accountId>:<id>_<timestamp>; rows from before accounts are <id>_<timestamp>
     messageId: {
       type: DataTypes.STRING,
       allowNull: false,
@@ -85,7 +88,6 @@ const AntiDeleteCache = config.sequelize.define(
       type: DataTypes.JSON,
       allowNull: false,
     },
-    // raw whatsapp message id, exact-match lookups (messageId is id_timestamp)
     msgId: {
       type: DataTypes.STRING,
       allowNull: true,
@@ -165,7 +167,11 @@ const UserStats = config.sequelize.define(
     timestamps: true,
     indexes: [
       // the name is the one the two-column index always had
-      { name: "user_stats_user_jid_chat_jid", fields: ["accountId", "userJid", "chatJid"], unique: true },
+      {
+        name: "user_stats_user_jid_chat_jid",
+        fields: ["accountId", "userJid", "chatJid"],
+        unique: true,
+      },
       { fields: ["chatJid"] },
       { fields: ["totalMessages"] },
       { fields: ["lastMessageAt"] },
@@ -225,15 +231,18 @@ let statsUpsertSupported = true;
 // 0 bytes (undownloadable media). revive them before forwarding
 function reviveBuffers(value) {
   if (Array.isArray(value)) return value.map(reviveBuffers);
-  if (!value || typeof value !== "object" || Buffer.isBuffer(value)) return value;
-  if (value.type === "Buffer" && Array.isArray(value.data)) return Buffer.from(value.data);
+  if (!value || typeof value !== "object" || Buffer.isBuffer(value))
+    return value;
+  if (value.type === "Buffer" && Array.isArray(value.data))
+    return Buffer.from(value.data);
   const out = {};
   for (const k of Object.keys(value)) out[k] = reviveBuffers(value[k]);
   return out;
 }
 
 function stripForStorage(key, value) {
-  if (key === "jpegThumbnail" || key === "_mappedType" || key === "_accountId") return undefined;
+  if (key === "jpegThumbnail" || key === "_mappedType" || key === "_accountId")
+    return undefined;
   return value;
 }
 
@@ -265,7 +274,8 @@ function aggregateBatch(batch) {
     }
 
     const accountId = msgData._accountId || null;
-    const messageId = (accountId ? accountId + ":" : "") + id + "_" + ts.getTime();
+    const messageId =
+      (accountId ? accountId + ":" : "") + id + "_" + ts.getTime();
     if (!cacheRows.has(messageId)) {
       cacheRows.set(messageId, {
         messageId,
@@ -278,10 +288,18 @@ function aggregateBatch(batch) {
       });
     }
 
-    const statKey = (accountId || "") + "\u0000" + sender + "\u0000" + remoteJid;
+    const statKey =
+      (accountId || "") + "\u0000" + sender + "\u0000" + remoteJid;
     let stat = stats.get(statKey);
     if (!stat) {
-      stat = { accountId, userJid: sender, chatJid: remoteJid, totalMessages: 0, otherMessages: 0, lastMessageAt: null };
+      stat = {
+        accountId,
+        userJid: sender,
+        chatJid: remoteJid,
+        totalMessages: 0,
+        otherMessages: 0,
+        lastMessageAt: null,
+      };
       for (const f of STAT_FIELDS) stat[f] = 0;
       stats.set(statKey, stat);
     }
@@ -306,11 +324,27 @@ async function upsertStats(stats, transaction) {
   const q = (name) => qg.quoteIdentifier(name);
   const table = qg.quoteTable(UserStats.getTableName());
   const counters = ["totalMessages", ...STAT_FIELDS, "otherMessages"];
-  const cols = ["accountId", "userJid", "chatJid", ...counters, "lastMessageAt", "createdAt", "updatedAt"];
+  const cols = [
+    "accountId",
+    "userJid",
+    "chatJid",
+    ...counters,
+    "lastMessageAt",
+    "createdAt",
+    "updatedAt",
+  ];
   const replacements = [];
   const now = new Date();
   const values = stats.map((s) => {
-    replacements.push(s.accountId, s.userJid, s.chatJid, ...counters.map((c) => s[c]), s.lastMessageAt, now, now);
+    replacements.push(
+      s.accountId,
+      s.userJid,
+      s.chatJid,
+      ...counters.map((c) => s[c]),
+      s.lastMessageAt,
+      now,
+      now,
+    );
     return `(${cols.map(() => "?").join(",")})`;
   });
   const updates = [
@@ -330,10 +364,17 @@ async function upsertStatsSlow(stats, transaction) {
   for (const s of stats) {
     const [row] = await UserStats.findOrCreate({
       where: { accountId: s.accountId, userJid: s.userJid, chatJid: s.chatJid },
-      defaults: { accountId: s.accountId, userJid: s.userJid, chatJid: s.chatJid },
+      defaults: {
+        accountId: s.accountId,
+        userJid: s.userJid,
+        chatJid: s.chatJid,
+      },
       transaction,
     });
-    const by = { totalMessages: s.totalMessages, otherMessages: s.otherMessages };
+    const by = {
+      totalMessages: s.totalMessages,
+      otherMessages: s.otherMessages,
+    };
     for (const f of STAT_FIELDS) by[f] = s[f];
     await row.increment(by, { transaction });
     await row.update({ lastMessageAt: s.lastMessageAt }, { transaction });
@@ -345,7 +386,10 @@ async function persistBatch(batch) {
   await config.sequelize.transaction(async (transaction) => {
     await Chat.bulkCreate(chats, { ignoreDuplicates: true, transaction });
     await User.bulkCreate(users, { ignoreDuplicates: true, transaction });
-    await AntiDeleteCache.bulkCreate(cacheRows, { ignoreDuplicates: true, transaction });
+    await AntiDeleteCache.bulkCreate(cacheRows, {
+      ignoreDuplicates: true,
+      transaction,
+    });
     const withAccount = stats.filter((s) => s.accountId);
     const withoutAccount = stats.filter((s) => !s.accountId);
     if (withAccount.length) {
@@ -353,16 +397,23 @@ async function persistBatch(batch) {
         try {
           await upsertStats(withAccount, transaction);
         } catch (err) {
-          if (!/ON CONFLICT|conflict|unique|constraint/i.test(err.message || "")) throw err;
+          if (
+            !/ON CONFLICT|conflict|unique|constraint/i.test(err.message || "")
+          )
+            throw err;
           statsUpsertSupported = false;
-          logger.warn({ err: err.message }, "UserStats upsert unsupported, using slow path");
+          logger.warn(
+            { err: err.message },
+            "UserStats upsert unsupported, using slow path",
+          );
           throw err;
         }
       } else {
         await upsertStatsSlow(withAccount, transaction);
       }
     }
-    if (withoutAccount.length) await upsertStatsSlow(withoutAccount, transaction);
+    if (withoutAccount.length)
+      await upsertStatsSlow(withoutAccount, transaction);
   });
 }
 
@@ -391,7 +442,10 @@ async function flushQueued() {
             await new Promise((r) => setTimeout(r, 100 * 2 ** attempt));
             continue;
           }
-          logger.error({ err: error }, "Batch flush failed to persist message batch");
+          logger.error(
+            { err: error },
+            "Batch flush failed to persist message batch",
+          );
           break;
         }
       }
@@ -435,7 +489,6 @@ async function storeMessage(msgData) {
   if (mappedType === "unknown") return;
 
   msgData._mappedType = mappedType;
-  // the flush runs outside any session, so record the account now
   msgData._accountId = context.accountId();
 
   if (messageQueue.length > 5000) {
@@ -445,27 +498,36 @@ async function storeMessage(msgData) {
   messageQueue.push(msgData);
 }
 
-const spamKey = (userJid, chatJid) => `${context.accountId() || "_"}:${userJid}_${chatJid}`;
+const spamKey = (userJid, chatJid) =>
+  `${context.accountId() || "_"}:${userJid}_${chatJid}`;
 
-async function trackSpamMessage(userJid, chatJid, messageId) {
+async function trackSpamMessage(
+  userJid,
+  chatJid,
+  messageId,
+  timestampMs = Date.now(),
+) {
   if (!userJid || !chatJid || !messageId) return;
+  const ts = Number.isFinite(timestampMs) ? timestampMs : Date.now();
   const key = spamKey(userJid, chatJid);
   if (!spamTracker.has(key)) spamTracker.set(key, []);
   const entries = spamTracker.get(key);
-  entries.push({ ts: Date.now(), id: messageId });
+  if (entries.some((e) => e.id === messageId)) return;
+  entries.push({ ts, id: messageId });
   if (entries.length > 100) entries.shift();
 }
 
 function recentSpamEntries(userJid, chatJid, timeWindowMs) {
   const cutoff = Date.now() - timeWindowMs;
-  return (spamTracker.get(spamKey(userJid, chatJid)) || []).filter((e) => e.ts >= cutoff);
+  return (spamTracker.get(spamKey(userJid, chatJid)) || []).filter(
+    (e) => e.ts >= cutoff,
+  );
 }
 
 async function getRecentMessageCount(userJid, chatJid, timeWindowMs) {
   return recentSpamEntries(userJid, chatJid, timeWindowMs).length;
 }
 
-// message ids inside the window, so antispam can delete what triggered it
 async function getRecentSpamIds(userJid, chatJid, timeWindowMs) {
   return recentSpamEntries(userJid, chatJid, timeWindowMs).map((e) => e.id);
 }
@@ -652,6 +714,31 @@ async function getFullMessage(messageKeyIdOnly) {
   }
 }
 
+async function saveGroupNames(groups) {
+  const names = new Map(
+    groups.filter((g) => g.id && g.subject).map((g) => [g.id, g.subject]),
+  );
+  const rows = [...names].map(([jid, name]) => ({ jid, type: "group", name }));
+  if (!rows.length) return;
+  try {
+    await Chat.bulkCreate(rows, { updateOnDuplicate: ["name", "updatedAt"] });
+  } catch (error) {
+    logger.warn({ err: error }, "Failed to save group names");
+  }
+}
+
+async function getGroupName(sock, jid) {
+  const saved = await Chat.findByPk(jid).catch(() => null);
+  if (saved?.name) return saved.name;
+  try {
+    const { subject } = await sock.groupMetadata(jid);
+    await saveGroupNames([{ id: jid, subject }]);
+    return subject || null;
+  } catch {
+    return null;
+  }
+}
+
 async function fetchRecentChats(limit = 10) {
   try {
     const recentChats = await UserStats.findAll({
@@ -765,7 +852,11 @@ async function ensureFullContentColumnExists() {
       });
     }
     const indexes = await queryInterface.showIndex(tableName);
-    if (!indexes.some((i) => (i.fields || []).some((f) => f.attribute === "msgId"))) {
+    if (
+      !indexes.some((i) =>
+        (i.fields || []).some((f) => f.attribute === "msgId"),
+      )
+    ) {
       await queryInterface.addIndex(tableName, ["msgId"]);
     }
   } catch (error) {
@@ -866,6 +957,8 @@ module.exports = {
   getFullMessage,
   reviveBuffers,
   fetchRecentChats,
+  saveGroupNames,
+  getGroupName,
   flushQueueOnShutdown,
   stopFlushTimer,
   getQueueLength: () => messageQueue.length,

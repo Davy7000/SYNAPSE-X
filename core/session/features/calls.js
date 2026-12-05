@@ -1,23 +1,40 @@
+// Copyright (C) 2021-2026 Sourav K (Twilight)
+//
+// Part of 𝐒𝐘𝐍𝐀𝐏𝐒𝐄-𝐗 모-MD, free software under version 3 of the GNU General Public
+// License with additional terms. See the LICENSE and NOTICE files.
+
 const config = require("../../../config");
 const { logger } = config;
 
-// rejects incoming calls when REJECT_CALLS is on, unless the caller is in ALLOWED_CALLS
+const callerNumbers = (from, callerPn) =>
+  [from, callerPn]
+    .filter(Boolean)
+    .map((jid) => jid.split("@")[0].split(":")[0]);
+
+function isAllowedCaller(from, callerPn) {
+  const allowedCallers = config.ALLOWED_CALLS
+    ? config.ALLOWED_CALLS.split(",")
+        .map((num) => num.trim())
+        .filter(Boolean)
+    : [];
+  const numbers = callerNumbers(from, callerPn);
+  return allowedCallers.some((allowed) =>
+    numbers.some((num) => num.includes(allowed)),
+  );
+}
+
+const willReject = (from, callerPn) =>
+  config.REJECT_CALLS === true && !isAllowedCaller(from, callerPn);
+
 async function handleCall(bot, callUpdate) {
   try {
     logger.info({ session: bot.sessionId }, `Incoming call.`);
     if (config.REJECT_CALLS === true) {
       const _call = callUpdate[0];
-      if (_call && _call.status === "offer") {
-        const allowedCallers = config.ALLOWED_CALLS
-          ? config.ALLOWED_CALLS.split(",").map((num) => num.trim())
-          : [];
-        const callerNumber = _call.from.split("@")[0];
+      if (_call && _call.status === "offer" && !_call.offline) {
+        const callerNumber = callerNumbers(_call.from, _call.callerPn)[0] || "";
 
-        const isAllowed = allowedCallers.some((allowed) =>
-          callerNumber.includes(allowed),
-        );
-
-        if (!isAllowed) {
+        if (!isAllowedCaller(_call.from, _call.callerPn)) {
           await bot.sock.rejectCall(_call.id, _call.from);
           logger.info(
             {
@@ -28,10 +45,7 @@ async function handleCall(bot, callUpdate) {
             `Call rejected from non-allowed caller`,
           );
 
-          if (
-            config.CALL_REJECT_MESSAGE &&
-            config.CALL_REJECT_MESSAGE.trim()
-          ) {
+          if (config.CALL_REJECT_MESSAGE && config.CALL_REJECT_MESSAGE.trim()) {
             try {
               await bot.sock.sendMessage(_call.from, {
                 text: config.CALL_REJECT_MESSAGE,
@@ -64,11 +78,8 @@ async function handleCall(bot, callUpdate) {
       }
     }
   } catch (error) {
-    logger.error(
-      { session: bot.sessionId, err: error },
-      `Error handling call`,
-    );
+    logger.error({ session: bot.sessionId, err: error }, `Error handling call`);
   }
 }
 
-module.exports = { handleCall };
+module.exports = { handleCall, isAllowedCaller, willReject };

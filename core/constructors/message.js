@@ -1,3 +1,8 @@
+// Copyright (C) 2021-2026 Sourav K (Twilight)
+//
+// Part of 𝐒𝐘𝐍𝐀𝐏𝐒𝐄-𝐗 모-MD, free software under version 3 of the GNU General Public
+// License with additional terms. See the LICENSE and NOTICE files.
+
 let generateWAMessageFromContent,
   generateWAMessageContent,
   proto,
@@ -28,7 +33,13 @@ const ReplyMessage = require("./reply-message");
 const fs = require("fs");
 const { genThumb } = require("../helpers");
 const { forwardMessage } = require("../session/features/forward");
-const { sendStickerAudio, sendZap, isSpoiler, isZap, isStickerAudio } = require("../session/features/new-media");
+const {
+  sendStickerAudio,
+  sendZap,
+  isSpoiler,
+  isZap,
+  isStickerAudio,
+} = require("../session/features/new-media");
 const { uniqueTempPath } = require("../helpers");
 
 class Message extends Base {
@@ -89,17 +100,22 @@ class Message extends Base {
     if (data.message.hasOwnProperty("interactiveResponseMessage")) {
       this.list = JSON.parse(
         data.message.interactiveResponseMessage.nativeFlowResponseMessage
-          .paramsJson
+          .paramsJson,
       ).id;
       this.isOwnResponse =
         data.message.interactiveResponseMessage?.contextInfo?.participant &&
         data.message.interactiveResponseMessage.contextInfo.participant.split(
-          "@"
+          "@",
         )[0] === this.myjid;
-    } else if (data.message.listResponseMessage?.singleSelectReply?.selectedRowId) {
-      this.list = data.message.listResponseMessage.singleSelectReply.selectedRowId;
+    } else if (
+      data.message.listResponseMessage?.singleSelectReply?.selectedRowId
+    ) {
+      this.list =
+        data.message.listResponseMessage.singleSelectReply.selectedRowId;
       this.isOwnResponse =
-        data.message.listResponseMessage.contextInfo?.participant?.split("@")[0] === this.myjid;
+        data.message.listResponseMessage.contextInfo?.participant?.split(
+          "@",
+        )[0] === this.myjid;
     } else {
       this.list = null;
     }
@@ -120,7 +136,7 @@ class Message extends Base {
       data.message.hasOwnProperty("extendedTextMessage") &&
       data.message.extendedTextMessage.hasOwnProperty("contextInfo") === true &&
       data.message.extendedTextMessage.contextInfo.hasOwnProperty(
-        "mentionedJid"
+        "mentionedJid",
       )
     ) {
       this.mention = data.message.extendedTextMessage.contextInfo.mentionedJid;
@@ -131,6 +147,27 @@ class Message extends Base {
     this.reply = this.sendReply;
 
     return super._patch(data);
+  }
+
+  useCaptionMedia() {
+    const content = this.data.message;
+    const own = [
+      "imageMessage",
+      "videoMessage",
+      "documentMessage",
+      "documentWithCaptionMessage",
+    ];
+    if (this.reply_message || !own.some((k) => content?.[k])) return;
+    const media = new ReplyMessage(this.client, {
+      stanzaId: this.data.key.id,
+      remoteJid: this.jid,
+      quotedMessage: content,
+    });
+    media.fromMe = media.data.key.fromMe = Boolean(this.data.key.fromMe);
+    media.data.key.participant = this.data.key.participant;
+    media.message = media.caption = "";
+    this.reply_message = media;
+    this.quoted = { key: this.data.key, message: content };
   }
 
   _extractEphemeralSettings(data) {
@@ -231,6 +268,25 @@ class Message extends Base {
       delete payload.text;
     }
 
+    // statuses only play voice notes (mono opus ogg, ptt); plain audio files don't render
+    if (payload.audio) {
+      const baileys = await loadBaileys();
+      const { toBuffer, convertToOgg } = require("../helpers");
+      const ogg = await convertToOgg(await toBuffer(payload.audio), {
+        voice: true,
+      });
+      payload.audio = ogg;
+      payload.ptt = true;
+      payload.mimetype = "audio/ogg; codecs=opus";
+      payload.seconds ??= Math.round(
+        (await baileys.getAudioDuration(ogg).catch(() => 0)) || 0,
+      );
+      payload.waveform ??= await baileys
+        .getAudioWaveform(ogg)
+        .catch(() => undefined);
+      delete payload.text;
+    }
+
     const userJid = this.client.user?.id || this.client.user?.jid;
     const waMsgContent =
       payload.message && typeof payload.message === "object"
@@ -244,10 +300,14 @@ class Message extends Base {
             jid: this.jid,
           });
 
+    const inner = waMsgContent.message || waMsgContent;
     const groupStatusContent = {
-      groupStatusMessageV2: {
-        message: waMsgContent.message || waMsgContent,
+      messageContextInfo: {
+        messageSecret:
+          inner.messageContextInfo?.messageSecret ||
+          require("crypto").randomBytes(32),
       },
+      groupStatusMessageV2: { message: inner },
     };
 
     const waMessage = generateWAMessageFromContent(
@@ -256,7 +316,7 @@ class Message extends Base {
       {
         quoted,
         userJid,
-      }
+      },
     );
 
     await this.client.relayMessage(this.jid, waMessage.message, {
@@ -270,21 +330,30 @@ class Message extends Base {
     if (!this.jid.endsWith("@g.us")) {
       throw new Error("Group status can only be revoked in a group chat.");
     }
-    // the author without a device suffix (8362502684674:84@lid -> 8362502684674@lid)
     const author = (key.participant || "").replace(/:\d+@/, "@");
-    if (!author) throw new Error("Revoking a group status needs its author (key.participant).");
-    const { relayGroupStatusStanza } = require("../session/features/status-stanza");
+    if (!author)
+      throw new Error(
+        "Revoking a group status needs its author (key.participant).",
+      );
+    const {
+      relayGroupStatusStanza,
+    } = require("../session/features/status-stanza");
     return await relayGroupStatusStanza(
       this.client,
       this.jid,
       {
         protocolMessage: {
-          key: { remoteJid: this.jid, fromMe: false, id: key.id, participant: author },
-          type: 0, // REVOKE
+          key: {
+            remoteJid: this.jid,
+            fromMe: false,
+            id: key.id,
+            participant: author,
+          },
+          type: 0,
         },
         messageContextInfo: {},
       },
-      { edit: "8" }
+      { edit: "8" },
     );
   }
 
@@ -357,7 +426,7 @@ class Message extends Base {
             } catch (e) {
               console.error(
                 "PTT conversion failed, falling back to original content:",
-                e
+                e,
               );
             }
           }
@@ -371,7 +440,7 @@ class Message extends Base {
                 ptt: true,
                 ...messageOptions,
               },
-              realOptions
+              realOptions,
             );
           }
           return await this.client.sendMessage(
@@ -382,14 +451,14 @@ class Message extends Base {
               ptt: true,
               ...messageOptions,
             },
-            realOptions
+            realOptions,
           );
         } catch (err) {
           console.error("Error preparing ptt audio:", err);
           return await this.client.sendMessage(
             this.jid,
             { audio: content, mimetype: "audio/ogg", ...messageOptions },
-            realOptions
+            realOptions,
           );
         }
       }
@@ -397,7 +466,7 @@ class Message extends Base {
       return await this.client.sendMessage(
         this.jid,
         { audio: content, mimetype: "audio/mp4", ...messageOptions },
-        realOptions
+        realOptions,
       );
     }
     if (type == "sticker") {
@@ -412,7 +481,7 @@ class Message extends Base {
       return await this.client.sendMessage(
         this.jid,
         { sticker: content, ...messageOptions },
-        realOptions
+        realOptions,
       );
     }
     if (type == "document") {
@@ -427,7 +496,7 @@ class Message extends Base {
       return await this.client.sendMessage(
         this.jid,
         documentMessage,
-        realOptions
+        realOptions,
       );
     }
   }
@@ -438,12 +507,12 @@ class Message extends Base {
   async download(type = "file") {
     if (this.data.message.ptvMessage)
       this.data.message = JSON.parse(
-        JSON.stringify(this.data.message).replace("ptvMessage", "videoMessage")
+        JSON.stringify(this.data.message).replace("ptvMessage", "videoMessage"),
       );
 
     const ext =
       this.data.message[Object.keys(this.data.message)[0]].mimetype?.split(
-        "/"
+        "/",
       )[1];
     const filename = uniqueTempPath(`temp.${ext}`);
 
@@ -479,17 +548,16 @@ class Message extends Base {
     return await genThumb(url);
   }
 
-  // @deprecated
   async sendInteractiveMessage(jid, list, options) {
     return null;
   }
 
-  // raw native-flow sender (always interactive, throws on failure)
   async sendButtonMessage(content, options = {}) {
     await baileysPromise;
     const ui = require("../ui");
     const ephemeralExpiration =
-      content.ephemeralExpiration || (this.ephemeral ? this.ephemeral.expiration : null);
+      content.ephemeralExpiration ||
+      (this.ephemeral ? this.ephemeral.expiration : null);
     const sent = await ui.sendInteractive(this.client, this.jid, content, {
       quoted: content.quoted || null,
       ephemeralExpiration,
@@ -497,17 +565,16 @@ class Message extends Base {
     return sent.key.id;
   }
 
-  // list when BUTTONS is on, opts.text otherwise; quotes this message by default
   async sendList(opts, { quoted = this.data } = {}) {
     return require("../ui").sendList(this.client, this.jid, opts, { quoted });
   }
 
-  // buttons when BUTTONS is on, opts.text otherwise; quotes this message by default
   async sendButtons(opts, { quoted = this.data } = {}) {
-    return require("../ui").sendButtons(this.client, this.jid, opts, { quoted });
+    return require("../ui").sendButtons(this.client, this.jid, opts, {
+      quoted,
+    });
   }
 
-  // @deprecated
   async forwardMessage(jid, message, options = {}) {
     return forwardMessage(this.client, jid, message, options, { legacy: true });
   }

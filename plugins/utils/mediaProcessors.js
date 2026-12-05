@@ -1,3 +1,8 @@
+// Copyright (C) 2021-2026 Sourav K (Twilight)
+//
+// Part of 𝐒𝐘𝐍𝐀𝐏𝐒𝐄-𝐗 모-MD, free software under version 3 of the GNU General Public
+// License with additional terms. See the LICENSE and NOTICE files.
+
 const ffmpeg = require("fluent-ffmpeg");
 const fs = require("fs");
 const path = require("path");
@@ -20,7 +25,7 @@ async function addExif(media, metadata) {
 
   const img = new webp.Image();
   const json = {
-    "sticker-pack-id": `github.com/Davy7000/SYNAPSE-X`,
+    "sticker-pack-id": `github.com/Twilight/𝐒𝐘𝐍𝐀𝐏𝐒𝐄-𝐗 모`,
     "sticker-pack-name": metadata.packname,
     "sticker-pack-publisher": metadata.author,
     emojis: metadata.categories || [""],
@@ -61,7 +66,10 @@ function clampInt(value, min, max, fallback) {
 function bass(file, amount, callback) {
   const gain = clampInt(amount, 1, 50, 20);
   const bassPath = uniqueTempPath("bass.mp3");
-  return runFfmpeg(ffmpeg().input(file).audioFilters(`bass=g=${gain}`), bassPath)
+  return runFfmpeg(
+    ffmpeg().input(file).audioFilters(`bass=g=${gain}`),
+    bassPath,
+  )
     .then(() => {
       const buf = fs.readFileSync(bassPath);
       fs.unlink(bassPath, () => {});
@@ -101,7 +109,8 @@ async function circle(message) {
         );
         await message.sendReply(fs.readFileSync(stWebp), "sticker");
       } finally {
-        for (const f of [outputPng, toStickerJpg, stWebp]) fs.unlink(f, () => {});
+        for (const f of [outputPng, toStickerJpg, stWebp])
+          fs.unlink(f, () => {});
       }
     } else {
       const img = await require("jimp").read(savedFile);
@@ -161,7 +170,14 @@ function encodeVideoSticker(file, { q, fps, secs, size }, start = 0) {
       .duration(secs)
       .noAudio()
       .videoFilters(`fps=${fps},${fitFilter(size)}`)
-      .outputOptions(["-y", "-vcodec libwebp", "-lossless 0", `-q:v ${q}`, "-compression_level 2", "-loop 0"]),
+      .outputOptions([
+        "-y",
+        "-vcodec libwebp",
+        "-lossless 0",
+        `-q:v ${q}`,
+        "-compression_level 2",
+        "-loop 0",
+      ]),
     uniqueTempPath("st.webp"),
   );
 }
@@ -170,12 +186,20 @@ function encodeVideoSticker(file, { q, fps, secs, size }, start = 0) {
 async function predictStep(file, steps, duration) {
   const start = Math.max(0, duration / 2 - SAMPLE_SECS / 2);
   const fits = async (step) => {
-    const path = await encodeVideoSticker(file, { ...step, secs: SAMPLE_SECS }, start);
+    const path = await encodeVideoSticker(
+      file,
+      { ...step, secs: SAMPLE_SECS },
+      start,
+    );
     const size = fs.statSync(path).size;
     fs.unlink(path, () => {});
-    return (size / SAMPLE_SECS) * Math.min(duration, step.secs) <= MAX_ANIMATED_STICKER * 0.9;
+    return (
+      (size / SAMPLE_SECS) * Math.min(duration, step.secs) <=
+      MAX_ANIMATED_STICKER * 0.9
+    );
   };
-  let lo = 0, hi = steps.length - 1;
+  let lo = 0,
+    hi = steps.length - 1;
   while (lo < hi) {
     const mid = (lo + hi) >> 1;
     if (await fits(steps[mid])) hi = mid;
@@ -186,7 +210,8 @@ async function predictStep(file, steps, duration) {
 
 async function fitSteps(file, steps) {
   const duration = await probeDuration(file).catch(() => 0);
-  const predicted = duration > SAMPLE_SECS * 3 ? await predictStep(file, steps, duration) : 0;
+  const predicted =
+    duration > SAMPLE_SECS * 3 ? await predictStep(file, steps, duration) : 0;
   let best = null;
   let i = predicted;
   for (; i < steps.length; i++) {
@@ -227,7 +252,11 @@ function isWebpFile(file) {
   try {
     const head = Buffer.alloc(12);
     const read = fs.readSync(fd, head, 0, 12, 0);
-    return read === 12 && head.toString("ascii", 0, 4) === "RIFF" && head.toString("ascii", 8, 12) === "WEBP";
+    return (
+      read === 12 &&
+      head.toString("ascii", 0, 4) === "RIFF" &&
+      head.toString("ascii", 8, 12) === "WEBP"
+    );
   } finally {
     fs.closeSync(fd);
   }
@@ -253,7 +282,9 @@ async function sticker(file, type = "image") {
   }
   if (type !== "video") {
     return runFfmpeg(
-      ffmpeg(file).outputOptions(["-y", "-vcodec libwebp"]).videoFilters(STICKER_FILTER),
+      ffmpeg(file)
+        .outputOptions(["-y", "-vcodec libwebp"])
+        .videoFilters(STICKER_FILTER),
       uniqueTempPath("st.webp"),
     );
   }
@@ -383,29 +414,41 @@ function removeDir(dir) {
 async function stagingDir(kind, key) {
   const root = getTempSubdir(kind);
   const cutoff = Date.now() - STAGING_MAX_AGE_MS;
-  for (const entry of await fs.promises.readdir(root, { withFileTypes: true })) {
+  for (const entry of await fs.promises.readdir(root, {
+    withFileTypes: true,
+  })) {
     if (!entry.isDirectory()) continue;
     const full = path.join(root, entry.name);
     try {
-      if ((await fs.promises.stat(full)).mtimeMs < cutoff) await removeDir(full);
+      if ((await fs.promises.stat(full)).mtimeMs < cutoff)
+        await removeDir(full);
     } catch (_) {}
   }
-  const dir = path.join(root, crypto.createHash("sha1").update(key).digest("hex").slice(0, 16));
+  const dir = path.join(
+    root,
+    crypto.createHash("sha1").update(key).digest("hex").slice(0, 16),
+  );
   await fs.promises.mkdir(dir, { recursive: true });
   return dir;
 }
 
 function compositeFrame(canvas, width, rgba, fr) {
-  const x0 = fr.x * 2, y0 = fr.y * 2;
+  const x0 = fr.x * 2,
+    y0 = fr.y * 2;
   for (let y = 0; y < fr.height; y++) {
     for (let x = 0; x < fr.width; x++) {
-      const s = (y * fr.width + x) * 4, d = ((y0 + y) * width + x0 + x) * 4;
+      const s = (y * fr.width + x) * 4,
+        d = ((y0 + y) * width + x0 + x) * 4;
       const a = rgba[s + 3];
       if (!fr.blend || a === 255) {
-        canvas[d] = rgba[s]; canvas[d + 1] = rgba[s + 1]; canvas[d + 2] = rgba[s + 2]; canvas[d + 3] = a;
+        canvas[d] = rgba[s];
+        canvas[d + 1] = rgba[s + 1];
+        canvas[d + 2] = rgba[s + 2];
+        canvas[d + 3] = a;
       } else if (a) {
         const k = a / 255;
-        for (let c = 0; c < 3; c++) canvas[d + c] = rgba[s + c] * k + canvas[d + c] * (1 - k);
+        for (let c = 0; c < 3; c++)
+          canvas[d + c] = rgba[s + c] * k + canvas[d + c] * (1 - k);
         canvas[d + 3] = a + canvas[d + 3] * (1 - k);
       }
     }
@@ -413,12 +456,19 @@ function compositeFrame(canvas, width, rgba, fr) {
 }
 
 function clearRect(canvas, width, fr) {
-  const x0 = fr.x * 2, y0 = fr.y * 2;
-  for (let y = 0; y < fr.height; y++) canvas.fill(0, ((y0 + y) * width + x0) * 4, ((y0 + y) * width + x0 + fr.width) * 4);
+  const x0 = fr.x * 2,
+    y0 = fr.y * 2;
+  for (let y = 0; y < fr.height; y++)
+    canvas.fill(
+      0,
+      ((y0 + y) * width + x0) * 4,
+      ((y0 + y) * width + x0 + fr.width) * 4,
+    );
 }
 
 function webpFrameRate(frames) {
-  const avg = frames.reduce((sum, f) => sum + (f.delay || 100), 0) / frames.length;
+  const avg =
+    frames.reduce((sum, f) => sum + (f.delay || 100), 0) / frames.length;
   return Math.min(30, Math.max(1, Math.round(1000 / avg)));
 }
 
@@ -430,18 +480,50 @@ async function webpToMp4Local(inputPath, outputPath) {
   const { width, height, frames } = img;
   const fps = webpFrameRate(frames);
   const canvas = Buffer.alloc(width * height * 4);
-  const proc = spawn(process.env.FFMPEG_PATH || "ffmpeg", [
-    "-y", "-f", "rawvideo", "-pix_fmt", "rgba", "-s", `${width}x${height}`, "-r", String(fps), "-i", "pipe:0",
-    "-vf", "pad=ceil(iw/2)*2:ceil(ih/2)*2", "-c:v", "libx264", "-preset", "veryfast", "-threads", "1",
-    "-pix_fmt", "yuv420p", "-movflags", "+faststart", outputPath,
-  ], { stdio: ["pipe", "ignore", "pipe"] });
+  const proc = spawn(
+    process.env.FFMPEG_PATH || "ffmpeg",
+    [
+      "-y",
+      "-f",
+      "rawvideo",
+      "-pix_fmt",
+      "rgba",
+      "-s",
+      `${width}x${height}`,
+      "-r",
+      String(fps),
+      "-i",
+      "pipe:0",
+      "-vf",
+      "pad=ceil(iw/2)*2:ceil(ih/2)*2",
+      "-c:v",
+      "libx264",
+      "-preset",
+      "veryfast",
+      "-threads",
+      "1",
+      "-pix_fmt",
+      "yuv420p",
+      "-movflags",
+      "+faststart",
+      outputPath,
+    ],
+    { stdio: ["pipe", "ignore", "pipe"] },
+  );
   let stderr = "";
   proc.stderr.on("data", (d) => (stderr = (stderr + d).slice(-500)));
   const exited = new Promise((resolve, reject) => {
     proc.on("error", reject);
-    proc.on("close", (code) => (code === 0 ? resolve() : reject(new Error(`ffmpeg exited ${code}: ${stderr}`))));
+    proc.on("close", (code) =>
+      code === 0
+        ? resolve()
+        : reject(new Error(`ffmpeg exited ${code}: ${stderr}`)),
+    );
   });
-  const write = (buf) => new Promise((resolve, reject) => proc.stdin.write(buf, (err) => (err ? reject(err) : resolve())));
+  const write = (buf) =>
+    new Promise((resolve, reject) =>
+      proc.stdin.write(buf, (err) => (err ? reject(err) : resolve())),
+    );
   try {
     for (let i = 0; i < frames.length; i++) {
       const fr = frames[i];
@@ -474,7 +556,8 @@ async function webp2mp4(inputPath, outputPath, options = {}) {
   if (!options.framerate) {
     const img = new webp.Image();
     await img.load(inputPath);
-    if (img.hasAnim) options = { ...options, framerate: webpFrameRate(img.frames) };
+    if (img.hasAnim)
+      options = { ...options, framerate: webpFrameRate(img.frames) };
   }
   const mp4 = await require("../../core/private").webpToMp4(inputPath, options);
   await fs.promises.writeFile(outputPath, mp4);

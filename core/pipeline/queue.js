@@ -1,14 +1,22 @@
-// per-chat FIFO with a global cap. timed-out jobs release their slot but keep running.
-// jobs run in the session context they were queued from.
+// Copyright (C) 2021-2026 Sourav K (Twilight)
+//
+// Part of 𝐒𝐘𝐍𝐀𝐏𝐒𝐄-𝐗 모-MD, free software under version 3 of the GNU General Public
+// License with additional terms. See the LICENSE and NOTICE files.
+
 const context = require("../context");
 
-function createQueue({ limit = () => 8, timeout = () => 300000, onTimeout } = {}) {
+function createQueue({
+  limit = () => 8,
+  timeout = () => 300000,
+  onTimeout,
+} = {}) {
   const lanes = new Map();
   const waiting = [];
   let running = 0;
 
   function pump() {
-    while (waiting.length && running < Math.max(1, limit())) start(waiting.shift());
+    while (waiting.length && running < Math.max(1, limit()))
+      start(waiting.shift());
   }
 
   function start(lane) {
@@ -35,7 +43,8 @@ function createQueue({ limit = () => 8, timeout = () => 300000, onTimeout } = {}
     }, timeout());
     timer.unref?.();
 
-    const run = () => (entry.ctx ? context.run(entry.ctx, entry.job) : context.exit(entry.job));
+    const run = () =>
+      entry.ctx ? context.run(entry.ctx, entry.job) : context.exit(entry.job);
     Promise.resolve()
       .then(run)
       .then(

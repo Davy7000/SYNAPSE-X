@@ -1,6 +1,8 @@
-// in-process event bus. writers emit, consumers subscribe instead of needing a restart.
-//   config:changed    { key, value, sessionId }
-//   schedule:changed  { kind, accountId }  (automute, autounmute or scheduled messages were written)
+// Copyright (C) 2021-2026 Sourav K (Twilight)
+//
+// Part of 𝐒𝐘𝐍𝐀𝐏𝐒𝐄-𝐗 모-MD, free software under version 3 of the GNU General Public
+// License with additional terms. See the LICENSE and NOTICE files.
+
 const { EventEmitter } = require("events");
 
 const events = new EventEmitter();

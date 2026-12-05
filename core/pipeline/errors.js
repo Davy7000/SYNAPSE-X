@@ -1,3 +1,8 @@
+// Copyright (C) 2021-2026 Sourav K (Twilight)
+//
+// Part of 𝐒𝐘𝐍𝐀𝐏𝐒𝐄-𝐗 모-MD, free software under version 3 of the GNU General Public
+// License with additional terms. See the LICENSE and NOTICE files.
+
 // classifies command errors: infra and connection are silent, rate-limit and bug only react
 // (owners still see the text), user-facing errors are sent to the chat.
 // infra is checked first so DB errors are never shown, and connection before bug so a
@@ -24,19 +29,38 @@ const CONNECTION_CODES = new Set([
   "SQLITE_BUSY",
 ]);
 // narrow on purpose: a bare "rate" would also match "generate"/"bitrate"
-const RATE_LIMIT_MESSAGE = /rate-overlimit|rate limit|rate-limit|too many requests/i;
+const RATE_LIMIT_MESSAGE =
+  /rate-overlimit|rate limit|rate-limit|too many requests/i;
 // hosted Postgres quota errors have no "connect" in the message, so match name/chain/text
 const INFRA_NAME = /^Sequelize|^SqliteError$|^DatabaseError$|^PostgresError$/;
 const INFRA_MESSAGE =
   /exceeded the quota|quota exceeded|too many (database )?connections|remaining connection slots|password authentication failed|database .* does not exist|SQLITE_(CORRUPT|IOERR|FULL|READONLY|CANTOPEN)/i;
-const INFRA_CODES = new Set(["57P01", "57P03", "53300", "53200", "28P01", "28000", "3D000", "XX000"]);
+const INFRA_CODES = new Set([
+  "57P01",
+  "57P03",
+  "53300",
+  "53200",
+  "28P01",
+  "28000",
+  "3D000",
+  "XX000",
+]);
 
 function isInfra(error) {
   if (!error || typeof error !== "object") return false;
-  for (let e = error, depth = 0; e && depth < 4; e = e.original || e.parent || e.cause, depth++) {
-    if (INFRA_NAME.test(e.name || "") || INFRA_NAME.test(e.constructor?.name || "")) return true;
+  for (
+    let e = error, depth = 0;
+    e && depth < 4;
+    e = e.original || e.parent || e.cause, depth++
+  ) {
+    if (
+      INFRA_NAME.test(e.name || "") ||
+      INFRA_NAME.test(e.constructor?.name || "")
+    )
+      return true;
     if (INFRA_CODES.has(e.code)) return true;
-    if (typeof e.message === "string" && INFRA_MESSAGE.test(e.message)) return true;
+    if (typeof e.message === "string" && INFRA_MESSAGE.test(e.message))
+      return true;
   }
   return false;
 }
@@ -54,7 +78,8 @@ function classify(error) {
   const message = typeof error?.message === "string" ? error.message : "";
   if (error?.userFacing === true && message.trim()) return "user-facing";
   const code = error?.code ?? error?.cause?.code;
-  if (CONNECTION_MESSAGE.test(message) || CONNECTION_CODES.has(code)) return "connection";
+  if (CONNECTION_MESSAGE.test(message) || CONNECTION_CODES.has(code))
+    return "connection";
   const status = error?.output?.statusCode ?? error?.data ?? error?.status;
   if (status === 429 || RATE_LIMIT_MESSAGE.test(message)) return "rate-limit";
   return "bug";

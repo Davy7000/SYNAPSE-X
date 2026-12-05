@@ -1,3 +1,8 @@
+// Copyright (C) 2021-2026 Sourav K (Twilight)
+//
+// Part of 𝐒𝐘𝐍𝐀𝐏𝐒𝐄-𝐗 모-MD, free software under version 3 of the GNU General Public
+// License with additional terms. See the LICENSE and NOTICE files.
+
 const { Sequelize } = require("sequelize");
 const store = require("../config/store");
 
@@ -9,7 +14,10 @@ function applySQLiteResilience(sequelizeInstance) {
   }
 
   sequelizeInstance.__sqliteGuardsApplied = true;
-  const busyTimeoutMs = parseInt(process.env.SQLITE_BUSY_TIMEOUT || "15000", 10);
+  const busyTimeoutMs = parseInt(
+    process.env.SQLITE_BUSY_TIMEOUT || "15000",
+    10,
+  );
   const pragmas = [
     "PRAGMA journal_mode=WAL;",
     "PRAGMA synchronous=NORMAL;",
@@ -30,7 +38,10 @@ function applySQLiteResilience(sequelizeInstance) {
         });
       }
     } catch (error) {
-      require("../../config").logger.warn({ err: error }, "failed to apply sqlite pragmas");
+      require("../../config").logger.warn(
+        { err: error },
+        "failed to apply sqlite pragmas",
+      );
     }
   });
 
@@ -138,10 +149,14 @@ const sequelize = (() => {
   }
 
   const useSsl = !["false", "0", "off", "no"].includes(
-    String(process.env.DATABASE_SSL ?? "true").trim().toLowerCase(),
+    String(process.env.DATABASE_SSL ?? "true")
+      .trim()
+      .toLowerCase(),
   );
-  return new Sequelize(DATABASE_URL, {
-    dialectOptions: useSsl ? { ssl: { require: true, rejectUnauthorized: false } } : {},
+  const pg = new Sequelize(DATABASE_URL, {
+    dialectOptions: useSsl
+      ? { ssl: { require: true, rejectUnauthorized: false } }
+      : {},
     // only DEBUG=true: a string like "frame" is not a valid sequelize logger
     logging: DEBUG === true,
     pool: {
@@ -151,6 +166,24 @@ const sequelize = (() => {
       idle: 10000,
     },
   });
+  const opts = pg.options.dialectOptions;
+  if (
+    useSsl &&
+    opts.ssl !== false &&
+    !["verify-ca", "verify-full"].includes(opts.sslmode)
+  ) {
+    opts.ssl = {
+      ...(typeof opts.ssl === "object" ? opts.ssl : {}),
+      require: true,
+      rejectUnauthorized: false,
+    };
+  }
+  return pg;
 })();
 
-module.exports = { sequelize, DATABASE_URL, SQLITE_PATH, applySQLiteResilience };
+module.exports = {
+  sequelize,
+  DATABASE_URL,
+  SQLITE_PATH,
+  applySQLiteResilience,
+};

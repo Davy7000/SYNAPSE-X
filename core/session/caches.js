@@ -1,5 +1,13 @@
+// Copyright (C) 2021-2026 Sourav K (Twilight)
+//
+// Part of 𝐒𝐘𝐍𝐀𝐏𝐒𝐄-𝐗 모-MD, free software under version 3 of the GNU General Public
+// License with additional terms. See the LICENSE and NOTICE files.
+
 const NodeCache = require("node-cache");
 const { logger } = require("../../config");
+const { saveGroupNames } = require("../store");
+
+const SUBJECT_STUB = 21;
 
 // node-cache throws ECACHEFULL at maxKeys instead of evicting; this evicts oldest keys instead
 class SafeNodeCache extends NodeCache {
@@ -53,8 +61,7 @@ class SafeNodeCache extends NodeCache {
       for (let i = 0; i < numToEvict; i++) {
         this.del(keys[i]);
       }
-    } catch (e) {
-    }
+    } catch (e) {}
   }
 }
 
@@ -82,7 +89,13 @@ function createSessionCaches() {
       checkperiod: 30,
       deleteOnExpire: true,
     }),
-    // as long as baileys keeps counting retries for a message id
+    editSecrets: new SafeNodeCache({
+      stdTTL: 20 * 60,
+      maxLimit: 20000,
+      useClones: false,
+      checkperiod: 60,
+      deleteOnExpire: true,
+    }),
     revokedIds: new SafeNodeCache({
       stdTTL: 15 * 60,
       maxLimit: 2000,
@@ -94,13 +107,29 @@ function createSessionCaches() {
 }
 
 function wireCacheEvents(bot) {
+  bot._on("groups.upsert", (groups) => saveGroupNames(groups));
+  bot._on("messages.upsert", ({ messages }) => {
+    saveGroupNames(
+      messages
+        .filter((m) => m.messageStubType === SUBJECT_STUB)
+        .map((m) => ({
+          id: m.key.remoteJid,
+          subject: m.messageStubParameters?.[0],
+        })),
+    );
+  });
+
   bot._on("groups.update", (updates) => {
+    saveGroupNames(updates.filter((u) => u.participants));
     for (const update of updates) {
-      if (update.id) {
+      if (update.id && update.participants) {
+        bot.groupCache.set(update.id, update);
+      } else if (update.id) {
         bot.sock
           .groupMetadata(update.id)
           .then((metadata) => {
             bot.groupCache.set(update.id, metadata);
+            saveGroupNames([metadata]);
             logger.debug(
               { session: bot.sessionId, jid: update.id },
               `Group metadata updated in cache`,

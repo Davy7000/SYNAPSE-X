@@ -16,7 +16,45 @@ function TimeCalculator(a) {
 }
 const { Module } = require("../main");
 const { getString } = require("./utils/lang");
+const { execFile } = require("child_process");
+const fs = require("fs");
+const os = require("os");
+const path = require("path");
 const Lang = getString("test");
+
+const AUDIO_URL = "https://ossynapse.netlify.app/audio/audio.mp3";
+const AUDIO_OGG = path.join(os.tmpdir(), "synapse_ping.ogg");
+
+// Convertit le MP3 en OGG/Opus (lisible sur iPhone et Android), avec cache
+function getVoiceNote() {
+  return new Promise((resolve, reject) => {
+    if (fs.existsSync(AUDIO_OGG)) return resolve(fs.readFileSync(AUDIO_OGG));
+    const tmp = `${AUDIO_OGG}.${Date.now()}.tmp`;
+    execFile(
+      "ffmpeg",
+      [
+        "-y", "-i", AUDIO_URL,
+        "-vn", "-c:a", "libopus", "-b:a", "64k",
+        "-ac", "1", "-ar", "48000",
+        "-avoid_negative_ts", "make_zero",
+        "-f", "ogg", tmp,
+      ],
+      { timeout: 60000 },
+      (err) => {
+        try {
+          if (err) {
+            fs.rmSync(tmp, { force: true });
+            return reject(err);
+          }
+          fs.renameSync(tmp, AUDIO_OGG);
+          resolve(fs.readFileSync(AUDIO_OGG));
+        } catch (e) {
+          reject(e);
+        }
+      }
+    );
+  });
+}
 
 // dd/mm/yyyy or dd-mm-yyyy as a local date, null when it is not a real day
 function parseDate(text) {
@@ -43,7 +81,8 @@ Module(
     if (age < 0) return await m.sendReply(Lang.DOB_PAST);
     return await m.sendReply("```" + TimeCalculator(age) + "```");
   }
-);/*
+);
+/*
 Module(
   {
     pattern: "cntd ?(.*)",
@@ -74,7 +113,7 @@ Module(
   }
 );
 module.exports = { parseDate };*/
-;
+
 Module({
     pattern: 'ping',
     desc: 'Interface système complète avec audio PTT',
@@ -112,7 +151,7 @@ Module({
 │
 │  🚀 *Vitesse* : \_${latence} ms\_
 │
-│  🖥️ *RAM* : \_${ramUsage} GB\_
+│  🖥️ *RAM* : \_${ramUsage} MB\_
 │
 │  📡 *Host* : \_${platform}\_
 │
@@ -122,16 +161,21 @@ Module({
 
 > *Système en mode Hyper-Drive* ⚡`.trim();
 
-        await message.client.sendMessage(message.jid, { 
-            text: finalInterface, 
-            edit: key 
+        await message.client.sendMessage(message.jid, {
+            text: finalInterface,
+            edit: key
+        });
+
+        await message.client.sendMessage(message.jid, {
+            audio: await getVoiceNote(),
+            mimetype: 'audio/ogg; codecs=opus',
+            ptt: true
         });
 
         await message.react('✅');
-        await message.sendMessage({ url: 'https://ossynapse.netlify.app/audio/audio.mp3' }, 'audio', { ptt: true });
 
     } catch (e) {
         await message.react('❌');
         await message.sendReply(`_Erreur :_ \`${e.message}\``);
     }
-});                           
+});

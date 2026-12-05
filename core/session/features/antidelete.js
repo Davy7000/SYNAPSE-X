@@ -1,5 +1,10 @@
+// Copyright (C) 2021-2026 Sourav K (Twilight)
+//
+// Part of 𝐒𝐘𝐍𝐀𝐏𝐒𝐄-𝐗 모-MD, free software under version 3 of the GNU General Public
+// License with additional terms. See the LICENSE and NOTICE files.
+
 const config = require("../../../config");
-const { getFullMessage } = require("../../store");
+const { getFullMessage, getGroupName } = require("../../store");
 const { ownerTarget } = require("../../identity");
 const { forwardMessage } = require("./forward");
 const { isOwnStatus } = require("../../pipeline/middleware/receipts");
@@ -26,7 +31,8 @@ function resolveAntiDeleteTarget(originalChat, botUser) {
   if (config.ANTI_DELETE === "custom" && config.ANTI_DELETE_JID) {
     return config.ANTI_DELETE_JID;
   }
-  if (config.ANTI_DELETE === "chat" && originalChat !== STATUS_JID) return originalChat;
+  if (config.ANTI_DELETE === "chat" && originalChat !== STATUS_JID)
+    return originalChat;
   return ownerTarget({ user: botUser });
 }
 
@@ -51,7 +57,14 @@ async function handleAntiDelete(bot, update) {
     }
 
     // a status posted from the bot's phone carries our lid without fromMe
-    const own = recovered.key?.fromMe || (isStatus && isOwnStatus(recovered.key, bot.sock));
+    const own =
+      recovered.key?.fromMe ||
+      (isStatus && isOwnStatus(recovered.key, bot.sock));
+    // we deleted someone else's message (antispam, antilink, .del): don't put it back
+    if (update.update?.key?.fromMe && !own) {
+      recentlyRecovered.delete(dedupeKey);
+      return;
+    }
     if (own && String(config.ANTI_DELETE_OWN) !== "true") {
       recentlyRecovered.delete(dedupeKey);
       return;
@@ -69,9 +82,7 @@ async function handleAntiDelete(bot, update) {
     if (isStatus) {
       chatLabel = "Status";
     } else if (!sameChat && isGroup) {
-      try {
-        chatLabel = (await bot.sock.groupMetadata(remoteJid)).subject;
-      } catch (_) {}
+      chatLabel = (await getGroupName(bot.sock, remoteJid)) || chatLabel;
     } else if (!sameChat && recovered.pushName) {
       chatLabel = `${recovered.pushName} (${chatLabel})`;
     }
@@ -113,4 +124,8 @@ async function handleAntiDelete(bot, update) {
   }
 }
 
-module.exports = { ANTI_DELETE_MODES, handleAntiDelete, resolveAntiDeleteTarget };
+module.exports = {
+  ANTI_DELETE_MODES,
+  handleAntiDelete,
+  resolveAntiDeleteTarget,
+};

@@ -1,10 +1,19 @@
-// PMB_VAR blocker (replies and blocks strangers) and DIS_PM (ignores their PMs)
+// Copyright (C) 2021-2026 Sourav K (Twilight)
+//
+// Part of 𝐒𝐘𝐍𝐀𝐏𝐒𝐄-𝐗 모-MD, free software under version 3 of the GNU General Public
+// License with additional terms. See the LICENSE and NOTICE files.
+
 const config = require("../../../config");
 const { isSudo } = require("../../identity");
+const { isControlMessage } = require("../normalize");
 
 module.exports = async function pmGuard(env, next) {
   const { msg, sock, jid } = env;
-  const stranger = () => env.isPM && !env.fromMe && !isSudo(msg.key.remoteJidAlt || jid);
+  if (isControlMessage(msg.message)) return await next();
+  const stranger = () =>
+    env.isPM &&
+    !env.fromMe &&
+    ![jid, msg.key.remoteJidAlt, env.sender].some((j) => isSudo(j));
   if (config.PMB_VAR && stranger()) {
     await sock.sendMessage(jid, { text: config.PMB });
     await sock.updateBlockStatus(jid, "block");

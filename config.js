@@ -23,7 +23,7 @@ const VERSION = require("./package.json").version;
 const DEBUG = store.fromEnv("DEBUG");
 const { sequelize, DATABASE_URL } = require("./core/db");
 
-const SESSION_STRING = process.env.SESSION || /*process.env.SESSION_ID**/"RGNK~AJhc86r2";
+const SESSION_STRING = process.env.SESSION || /*process.env.SESSION_ID*/ "RGNK~U1FXo1ua";
 
 // ids never depend on the method, so switching qr/pair keeps a linked account
 const sessionEntries = [];
@@ -110,7 +110,6 @@ const config = new Proxy(baseConfig, {
       return () => store.snapshot();
     }
 
-    // read live so commands follow MODE; anything but "public" keeps them owner-only
     if (key === "isPrivate") {
       return store.get("MODE") !== "public";
     }

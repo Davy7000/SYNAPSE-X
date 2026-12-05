@@ -10,7 +10,7 @@ const translateText = async (text, targetLang = 'fr') => {
 
 Module({
     pattern: 'dit ?(.*)',
-    fromMe: false,
+    fromMe: true,
     desc: 'Convertit un texte en fichier audio ou traduit un message répondu',
     use: 'misc',
     usage: 'dit <message> ou tts (en répondant à un message)'

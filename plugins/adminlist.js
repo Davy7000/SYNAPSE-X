@@ -6,7 +6,7 @@ Module({
 
     pattern: "adminlist",
 
-    fromMe: false,
+    fromMe: true,
 
     desc: "Lists all admins in the group",
 

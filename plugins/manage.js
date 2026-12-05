@@ -1,6 +1,15 @@
+// Copyright (C) 2021-2026 Sourav K (Twilight)
+//
+// Part of 𝐒𝐘𝐍𝐀𝐏𝐒𝐄-𝐗 모-MD, free software under version 3 of the GNU General Public
+// License with additional terms. See the LICENSE and NOTICE files.
+
 const escapeRegex = (word) => word.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
-function containsDisallowedWords(str, disallowedWords, { wholeWord = false } = {}) {
+function containsDisallowedWords(
+  str,
+  disallowedWords,
+  { wholeWord = false } = {},
+) {
   const text = String(str || "").toLowerCase();
   for (const raw of disallowedWords) {
     const word = String(raw).trim().toLowerCase();
@@ -8,7 +17,10 @@ function containsDisallowedWords(str, disallowedWords, { wholeWord = false } = {
     let pattern;
     try {
       pattern = wholeWord
-        ? new RegExp(`(?<![\\p{L}\\p{N}])${escapeRegex(word)}(?![\\p{L}\\p{N}])`, "u")
+        ? new RegExp(
+            `(?<![\\p{L}\\p{N}])${escapeRegex(word)}(?![\\p{L}\\p{N}])`,
+            "u",
+          )
         : new RegExp(word);
     } catch (_) {
       pattern = new RegExp(escapeRegex(word));
@@ -19,31 +31,48 @@ function containsDisallowedWords(str, disallowedWords, { wholeWord = false } = {
 }
 
 const { Module } = require("../main");
-const { filter, groupAdminGuard } = require("./utils");
+const { filter, groupAdminGuard, hostOnly } = require("./utils");
 const config = require("../config");
 const catalog = require("../core/config/catalog");
 const ui = require("../core/ui");
 const fs = require("fs");
 const configStore = require("../core/config/store");
+const { resolveVoice } = require("../core/calls/voices");
+const {
+  adminAccessFor,
+  adminAccessOverride,
+  adminAccessGlobal,
+  withAdminAccess,
+} = require("../core/identity");
 const context = require("../core/context");
 const identity = require("../core/identity");
-const { needsRestart } = require("../core/config/schema");
+const { needsRestart, scopeOf } = require("../core/config/schema");
 
 const { helpPrefix, commandName } = require("../core/plugins/registry");
 const { getString } = require("./utils/lang");
 const Lang = getString("manage");
-const capitalize = (v) => String(v).charAt(0).toUpperCase() + String(v).slice(1);
+const capitalize = (v) =>
+  String(v).charAt(0).toUpperCase() + String(v).slice(1);
 
 function restartNote(key) {
   return needsRestart(key) ? Lang.RESTART_NOTE : "";
 }
 
-const PROTECTED_KEYS = ["SESSION", "LOCAL_SESSIONS", "LOGIN_METHODS", "DATABASE_URL", "HATCHED_SESSIONS"];
+const PROTECTED_KEYS = [
+  "SESSION",
+  "LOCAL_SESSIONS",
+  "LOGIN_METHODS",
+  "DATABASE_URL",
+  "HATCHED_SESSIONS",
+  "LAST_STARTED_VERSION",
+];
 
 const isSecretKey = (key) => {
   const name = String(key).trim().toUpperCase();
   return PROTECTED_KEYS.includes(name) || /_(KEY|TOKEN|SECRET)$/.test(name);
 };
+
+const isGlobalKey = (key) => scopeOf(key.trim()) === "global";
 
 function inOwnChat(message) {
   const ids = identity.botIds(message.client);
@@ -57,24 +86,25 @@ async function setVar(key, value, message = false) {
   await configStore.set(key.trim(), value, { persist: true });
   if (message) {
     await message.sendReply(
-      Lang.SET.format(key.trim(), value, restartNote(key.trim()))
+      Lang.SET.format(key.trim(), value, restartNote(key.trim())),
     );
   }
   return true;
 }
 
-async function delVar(key, message = false) {
+async function delVar(key, message = false, { global = true } = {}) {
   const name = key.trim();
-  // inside a session, fall back to deleting the global value when there's no session one
   let removed = await configStore.unset(name, { persist: true });
-  if (!removed && context.accountId()) {
-    removed = await context.runUnscoped(() => configStore.unset(name, { persist: true }));
+  if (!removed && global && context.accountId()) {
+    removed = await context.runUnscoped(() =>
+      configStore.unset(name, { persist: true }),
+    );
   }
   if (message) {
     await message.sendReply(
       removed
         ? Lang.DELETED.format(name, restartNote(name))
-        : Lang.NOT_SET.format(name)
+        : Lang.NOT_SET.format(name),
     );
   }
   return true;
@@ -89,45 +119,56 @@ Module(
   async (message, args) => {
     const input = args[1];
     if (!input || !input.includes("=")) {
-      return await message.sendReply(
-        Lang.SETVAR_FORMAT.format(helpPrefix())
-      );
+      return await message.sendReply(Lang.SETVAR_FORMAT.format(helpPrefix()));
     }
 
     const [key, ...valueParts] = input.split("=");
     const value = valueParts.join("=").trim();
 
     if (key.trim().toUpperCase() === "SUDO") {
-      return await message.sendReply(
-        Lang.SUDO_DEPRECATED.format(helpPrefix())
-      );
+      return await message.sendReply(Lang.SUDO_DEPRECATED.format(helpPrefix()));
     }
 
     if (PROTECTED_KEYS.includes(key.trim().toUpperCase())) {
       return await message.sendReply(
-        Lang.PROTECTED.format(key.trim().toUpperCase(), helpPrefix())
+        Lang.PROTECTED.format(key.trim().toUpperCase(), helpPrefix()),
       );
     }
 
+    if (isGlobalKey(key) && !(await hostOnly(message))) return;
+
     try {
+      if (key.trim().toUpperCase() === "CALL_AI_VOICE") {
+        const voice = resolveVoice(value);
+        if (!voice) {
+          return await message.sendReply(
+            getString("call").AI_VOICE_INVALID.replaceAll("{p}", helpPrefix()),
+          );
+        }
+        return await setVar("CALL_AI_VOICE", voice, message);
+      }
       // a secret typed here must not be echoed back into the chat
       if (isSecretKey(key)) {
         await setVar(key.trim(), value);
         await message.sendReply(
-          Lang.SET_SECRET.format(key.trim(), restartNote(key.trim()))
+          Lang.SET_SECRET.format(key.trim(), restartNote(key.trim())),
         );
       } else {
-        if (key.trim().toUpperCase() === "BUTTONS" && catalog.isOn(value) && !ui.enabled()) {
+        if (
+          key.trim().toUpperCase() === "BUTTONS" &&
+          catalog.isOn(value) &&
+          !ui.enabled()
+        ) {
           await message.sendReply(BUTTONS_WARNING.replace("{p}", helpPrefix()));
         }
         await setVar(key.trim(), value, message);
       }
     } catch (error) {
       await message.sendReply(
-        Lang.SET_FAILED.format(key.trim(), error.message)
+        Lang.SET_FAILED.format(key.trim(), error.message),
       );
     }
-  }
+  },
 );
 
 Module(
@@ -140,20 +181,22 @@ Module(
   async (message, args) => {
     const key = args[1]?.trim();
     if (!key) {
-      return await message.sendReply(
-        Lang.GETVAR_NEED.format(helpPrefix())
-      );
+      return await message.sendReply(Lang.GETVAR_NEED.format(helpPrefix()));
     }
+
+    const hostValue =
+      config.getSource(key) === "environment" || isSecretKey(key);
+    if (hostValue && !(await hostOnly(message))) return;
 
     const variable = config[key];
     if (variable !== undefined && variable !== null && variable !== "") {
       await message.sendReply(
-        Lang.VARIABLE.format(key, showValue(key, variable, message))
+        Lang.VARIABLE.format(key, showValue(key, variable, message)),
       );
     } else {
       await message.sendReply(Lang.VAR_NOT_FOUND.format(key));
     }
-  }
+  },
 );
 
 Module(
@@ -166,21 +209,27 @@ Module(
   async (message, args) => {
     const key = args[1]?.trim();
     if (!key) {
+      return await message.sendReply(Lang.DELVAR_NEED.format(helpPrefix()));
+    }
+    if (PROTECTED_KEYS.includes(key.toUpperCase())) {
       return await message.sendReply(
-        Lang.DELVAR_NEED.format(helpPrefix())
+        Lang.PROTECTED.format(key.toUpperCase(), helpPrefix()),
       );
     }
+    if (isGlobalKey(key) && !(await hostOnly(message))) return;
     try {
       if (config[key] === undefined) {
         return await message.sendReply(Lang.VAR_NOT_FOUND.format(key));
       }
-      await delVar(key.trim(), message);
+      await delVar(key.trim(), message, {
+        global: await hostOnly(message, { silent: true }),
+      });
     } catch (error) {
       await message.sendReply(
-        Lang.DEL_FAILED.format(key.trim(), error.message)
+        Lang.DEL_FAILED.format(key.trim(), error.message),
       );
     }
-  }
+  },
 );
 
 Module(
@@ -191,11 +240,10 @@ Module(
     usage: ".setenv MY_VAR=some_value",
   },
   async (message, args) => {
+    if (!(await hostOnly(message))) return;
     const input = args[1];
     if (!input || !input.includes("=")) {
-      return await message.sendReply(
-        Lang.SETENV_FORMAT.format(helpPrefix())
-      );
+      return await message.sendReply(Lang.SETENV_FORMAT.format(helpPrefix()));
     }
 
     const [key, ...valueParts] = input.split("=");
@@ -204,9 +252,7 @@ Module(
 
     try {
       if (!fs.existsSync("./config.env")) {
-        return await message.sendReply(
-          Lang.SETENV_UNSUPPORTED
-        );
+        return await message.sendReply(Lang.SETENV_UNSUPPORTED);
       }
 
       let envContent = fs.readFileSync("./config.env", "utf8");
@@ -228,14 +274,17 @@ Module(
       fs.writeFileSync("./config.env", updatedLines.join("\n"));
 
       await message.sendReply(
-        Lang.SETENV_DONE.format(trimmedKey, showValue(trimmedKey, value, message))
+        Lang.SETENV_DONE.format(
+          trimmedKey,
+          showValue(trimmedKey, value, message),
+        ),
       );
     } catch (error) {
       await message.sendReply(
-        Lang.SETENV_FAILED.format(trimmedKey, error.message)
+        Lang.SETENV_FAILED.format(trimmedKey, error.message),
       );
     }
-  }
+  },
 );
 
 Module(
@@ -246,21 +295,20 @@ Module(
     use: "owner",
   },
   async (message, match) => {
+    if (!(await hostOnly(message))) return;
     try {
       const keys = config.getDynamicKeys().sort();
       if (keys.length === 0) {
         return await message.sendReply(Lang.NO_VARS);
       }
       const lines = keys.map(
-        (key) => `*${key}*: ${showValue(key, config[key], message)}`
+        (key) => `*${key}*: ${showValue(key, config[key], message)}`,
       );
       await message.sendReply(Lang.ALL_VARS.format(lines.join("\n")));
     } catch (error) {
-      await message.sendReply(
-        Lang.ALLVAR_FAILED.format(error.message)
-      );
+      await message.sendReply(Lang.ALLVAR_FAILED.format(error.message));
     }
-  }
+  },
 );
 
 Module(
@@ -271,7 +319,6 @@ Module(
     use: "settings",
   },
   async (message, match) => {
-    // any json dropped into utils/lang is selectable
     const languages = fs
       .readdirSync(__dirname + "/utils/lang")
       .filter((file) => file.endsWith(".json"))
@@ -281,16 +328,60 @@ Module(
       const names = languages.map(capitalize);
       return await message.sendReply(
         Lang.BAD_LANGUAGE.format(
-          names.length > 1 ? names.slice(0, -1).join(", ") + Lang.AND + names[names.length - 1] : names.join("")
-        )
+          names.length > 1
+            ? names.slice(0, -1).join(", ") + Lang.AND + names[names.length - 1]
+            : names.join(""),
+        ),
       );
     }
     return await setVar("LANGUAGE", match[1].toLowerCase(), message);
-  }
+  },
+);
+
+Module(
+  {
+    pattern: "adminaccess ?(.*)",
+    fromMe: true,
+    desc: Lang.ADMINACCESS_DESC,
+    usage: ".adminaccess on | off | reset",
+    use: "group",
+  },
+  async (message, match) => {
+    if (!message.isGroup)
+      return await message.sendReply(Lang.ADMINACCESS_GROUP_ONLY);
+    const word = match[1]?.trim().toLowerCase();
+    const label = (on) => (on ? Lang.ON : Lang.OFF);
+    if (word === "on" || word === "off") {
+      await setVar(
+        "ADMIN_ACCESS_GROUPS",
+        withAdminAccess(message.jid, word === "on"),
+      );
+      return await message.sendReply(
+        Lang.ADMINACCESS_SET.format(label(word === "on")),
+      );
+    }
+    if (word === "reset") {
+      await setVar(
+        "ADMIN_ACCESS_GROUPS",
+        withAdminAccess(message.jid, undefined),
+      );
+      return await message.sendReply(
+        Lang.ADMINACCESS_RESET.format(label(adminAccessGlobal())),
+      );
+    }
+    const own = adminAccessOverride(message.jid);
+    await message.sendReply(
+      Lang.ADMINACCESS_STATUS.format(
+        label(adminAccessFor(message.jid)),
+        own === undefined
+          ? Lang.ADMINACCESS_GLOBAL
+          : Lang.ADMINACCESS_THIS_GROUP,
+      ).replaceAll("{p}", helpPrefix()),
+    );
+  },
 );
 
 const BUTTONS_WARNING = Lang.BUTTONS_WARNING;
-
 
 function rawValue(key) {
   const v = config[key];
@@ -298,21 +389,39 @@ function rawValue(key) {
 }
 
 function valueLabel(s) {
-  if (s.kind === "bool") return catalog.isOn(config[s.key]) ? Lang.ON : Lang.OFF;
+  if (s.kind === "bool")
+    return catalog.isOn(config[s.key]) ? Lang.ON : Lang.OFF;
   const v = rawValue(s.key);
-  if (s.kind === "enum") return capitalize(v && v !== "false" ? v : s.options[0].value);
+  if (s.kind === "enum")
+    return capitalize(v && v !== "false" ? v : s.options[0].value);
   return v === "" || v === "false" ? Lang.VALUE_NOT_SET : v;
 }
 
 function choicesOf(s) {
   if (s.kind === "bool") {
     return [
-      { label: Lang.CHOICE_ON, button: Lang.BUTTON_ON, value: "true", word: "on" },
-      { label: Lang.CHOICE_OFF, button: Lang.BUTTON_OFF, value: s.offValue ?? "false", word: "off" },
+      {
+        label: Lang.CHOICE_ON,
+        button: Lang.BUTTON_ON,
+        value: "true",
+        word: "on",
+      },
+      {
+        label: Lang.CHOICE_OFF,
+        button: Lang.BUTTON_OFF,
+        value: s.offValue ?? "false",
+        word: "off",
+      },
     ];
   }
   if (s.kind === "enum") {
-    return s.options.map((o) => ({ label: capitalize(o.value), button: capitalize(o.value), value: o.value, word: o.value, also: o.also }));
+    return s.options.map((o) => ({
+      label: capitalize(o.value),
+      button: capitalize(o.value),
+      value: o.value,
+      word: o.value,
+      also: o.also,
+    }));
   }
   return [];
 }
@@ -370,34 +479,61 @@ function detailText(s) {
 async function showSetting(message, s) {
   const text = detailText(s);
   const choices = choicesOf(s);
-  const opts = { text, header: s.title, body: text.replace(/^\*_.+?_\* \([A-Z_]+\)\n/, ""), footer: s.category };
+  const opts = {
+    text,
+    header: s.title,
+    body: text.replace(/^\*_.+?_\* \([A-Z_]+\)\n/, ""),
+    footer: s.category,
+  };
   if (s.via) {
-    return await message.sendButtons({ ...opts, buttons: [{ text: Lang.HOW_TO_CHANGE, id: ui.cmd(s.via) }, backButton()] });
+    return await message.sendButtons({
+      ...opts,
+      buttons: [{ text: Lang.HOW_TO_CHANGE, id: ui.cmd(s.via) }, backButton()],
+    });
   }
   if (!choices.length) {
     const current = rawValue(s.key);
     const copy = `${helpPrefix()}setvar ${s.key}=${current.length <= 200 && current !== "false" ? current : ""}`;
-    return await message.sendButtons({ ...opts, buttons: [{ text: Lang.COPY_COMMAND, copy }, backButton()] });
+    return await message.sendButtons({
+      ...opts,
+      buttons: [{ text: Lang.COPY_COMMAND, copy }, backButton()],
+    });
   }
-  const choiceButton = (c) => ({ text: c.button, id: ui.cmd("settings", s.key, c.word) });
+  const choiceButton = (c) => ({
+    text: c.button,
+    id: ui.cmd("settings", s.key, c.word),
+  });
   if (choices.length <= 2) {
-    return await message.sendButtons({ ...opts, buttons: [...choices.map(choiceButton), backButton()] });
+    return await message.sendButtons({
+      ...opts,
+      buttons: [...choices.map(choiceButton), backButton()],
+    });
   }
   return await message.sendList({
     ...opts,
     button: Lang.CHOOSE,
-    sections: [{ title: s.title, rows: choices.map((c) => ({ title: c.button, id: choiceButton(c).id })) }],
+    sections: [
+      {
+        title: s.title,
+        rows: choices.map((c) => ({ title: c.button, id: choiceButton(c).id })),
+      },
+    ],
     extraButtons: [backButton()],
   });
 }
 
 async function confirm(message, text) {
-  return await message.sendButtons({ text, buttons: [{ text: Lang.BACK_TO_SETTINGS, id: ui.cmd("settings") }] });
+  return await message.sendButtons({
+    text,
+    buttons: [{ text: Lang.BACK_TO_SETTINGS, id: ui.cmd("settings") }],
+  });
 }
 
 async function applyValue(message, s, value, also) {
-  const turningButtonsOn = s.key === "BUTTONS" && catalog.isOn(value) && !ui.enabled();
-  if (turningButtonsOn) await message.sendReply(BUTTONS_WARNING.replace("{p}", helpPrefix()));
+  const turningButtonsOn =
+    s.key === "BUTTONS" && catalog.isOn(value) && !ui.enabled();
+  if (turningButtonsOn)
+    await message.sendReply(BUTTONS_WARNING.replace("{p}", helpPrefix()));
   await setVar(s.key, value);
   for (const [k, v] of Object.entries(also || {})) await setVar(k, v);
   if (turningButtonsOn) {
@@ -411,10 +547,12 @@ async function applyValue(message, s, value, also) {
       ],
     });
   }
-  return await confirm(message, Lang.SETTING_SET.format(s.title, valueLabel(s), restartNote(s.key)));
+  return await confirm(
+    message,
+    Lang.SETTING_SET.format(s.title, valueLabel(s), restartNote(s.key)),
+  );
 }
 
-// resolves typed input ("on", "public", any text) against the setting's kind
 async function setFromInput(message, s, input) {
   const choices = choicesOf(s);
   if (choices.length) {
@@ -425,12 +563,19 @@ async function setFromInput(message, s, input) {
       if (["false", "0", "no", "disable"].includes(word)) choice = choices[1];
     }
     if (!choice) {
-      return await message.sendReply(Lang.INVALID_VALUE.format(s.title, choices.map((c) => c.word).join(" / ")));
+      return await message.sendReply(
+        Lang.INVALID_VALUE.format(
+          s.title,
+          choices.map((c) => c.word).join(" / "),
+        ),
+      );
     }
     return await applyValue(message, s, choice.value, choice.also);
   }
   if (s.via) {
-    return await message.sendReply(Lang.USE_VIA.format(helpPrefix() + s.via, s.title.toLowerCase()));
+    return await message.sendReply(
+      Lang.USE_VIA.format(helpPrefix() + s.via, s.title.toLowerCase()),
+    );
   }
   if (s.kind === "number" && !/^\d+$/.test(input)) {
     return await message.sendReply(Lang.MUST_NUMBER.format(s.title));
@@ -451,13 +596,17 @@ Module(
     if (!input) return await showMenu(message);
     const [first, ...rest] = input.split(/\s+/);
     const all = catalog.allSettings();
-    const s = /^\d+$/.test(first) ? all[parseInt(first) - 1] : catalog.settingFor(first);
+    const s = /^\d+$/.test(first)
+      ? all[parseInt(first) - 1]
+      : catalog.settingFor(first);
     if (!s) {
-      return await message.sendReply(Lang.UNKNOWN_SETTING.format(first, helpPrefix()));
+      return await message.sendReply(
+        Lang.UNKNOWN_SETTING.format(first, helpPrefix()),
+      );
     }
     if (!rest.length) return await showSetting(message, s);
     return await setFromInput(message, s, input.slice(first.length).trim());
-  }
+  },
 );
 
 Module(
@@ -485,7 +634,7 @@ Module(
         ],
       });
     }
-  }
+  },
 );
 
 Module(
@@ -501,15 +650,19 @@ Module(
     const describe = () => {
       const mode = config.ANTI_DELETE;
       if (!mode || mode === "off" || mode === "false") return Lang.MODE_OFF;
-      return mode === "custom" ? Lang.MODE_CUSTOM.format(config.ANTI_DELETE_JID) : mode;
+      return mode === "custom"
+        ? Lang.MODE_CUSTOM.format(config.ANTI_DELETE_JID)
+        : mode;
     };
     if (!target) {
       return await message.sendReply(
         Lang.ANTIDELETE_STATUS.format(
           describe(),
-          String(config.ANTI_DELETE_OWN) === "true" ? Lang.RECOVERED : Lang.IGNORED,
-          usage
-        )
+          String(config.ANTI_DELETE_OWN) === "true"
+            ? Lang.RECOVERED
+            : Lang.IGNORED,
+          usage,
+        ),
       );
     }
 
@@ -523,41 +676,37 @@ Module(
       const on = target.endsWith("on");
       await setVar("ANTI_DELETE_OWN", on ? "true" : "false");
       return await message.sendReply(
-        on ? Lang.OWN_RECOVERED : Lang.OWN_IGNORED
+        on ? Lang.OWN_RECOVERED : Lang.OWN_IGNORED,
       );
     } else if (target === "chat") {
       await setVar("ANTI_DELETE", "chat");
       await setVar("ANTI_DELETE_JID", "");
-      return await message.sendReply(
-        Lang.ANTIDELETE_CHAT
-      );
+      return await message.sendReply(Lang.ANTIDELETE_CHAT);
     } else if (target === "sudo") {
       await setVar("ANTI_DELETE", "sudo");
       await setVar("ANTI_DELETE_JID", "");
-      return await message.sendReply(
-        Lang.ANTIDELETE_SUDO
-      );
-    } else if (target === "here" || /^\d{7,}$/.test(target) || target.includes("@")) {
+      return await message.sendReply(Lang.ANTIDELETE_SUDO);
+    } else if (
+      target === "here" ||
+      /^\d{7,}$/.test(target) ||
+      target.includes("@")
+    ) {
       const jid =
         target === "here"
           ? message.jid
           : target.includes("@")
-          ? target
-          : `${target}@s.whatsapp.net`;
+            ? target
+            : `${target}@s.whatsapp.net`;
       if (!jid.match(/^[\w.-]+@(s\.whatsapp\.net|g\.us|lid)$/)) {
-        return await message.sendReply(
-          Lang.BAD_JID
-        );
+        return await message.sendReply(Lang.BAD_JID);
       }
       await setVar("ANTI_DELETE", "custom");
       await setVar("ANTI_DELETE_JID", jid);
-      return await message.sendReply(
-        Lang.ANTIDELETE_CUSTOM.format(jid)
-      );
+      return await message.sendReply(Lang.ANTIDELETE_CUSTOM.format(jid));
     } else {
       return await message.sendReply(Lang.INVALID_OPTION.format(usage));
     }
-  }
+  },
 );
 
 Module(
@@ -573,7 +722,7 @@ Module(
     if (m.isGroup) {
       if (m.mention && m.mention.length > 0) {
         targetLid = m.mention[0];
-      } else if (m.reply_message) {
+      } else if (m.reply_message?.jid) {
         targetLid = m.reply_message.jid;
       } else {
         return await m.sendReply(Lang.NEED_TARGET);
@@ -611,7 +760,7 @@ Module(
       console.error("setsudo error:", error);
       await m.sendReply(Lang.SUDO_ERROR.format(error.message));
     }
-  }
+  },
 );
 
 Module(
@@ -645,7 +794,7 @@ Module(
     await message.sendMessage(Lang.SUDO_LIST.format(sudoList), "text", {
       mentions: sudoMap,
     });
-  }
+  },
 );
 
 Module(
@@ -660,7 +809,7 @@ Module(
     if (m.isGroup) {
       if (m.mention && m.mention.length > 0) {
         targetLid = m.mention[0];
-      } else if (m.reply_message) {
+      } else if (m.reply_message?.jid) {
         targetLid = m.reply_message.jid;
       } else {
         return await m.sendReply(Lang.NEED_TARGET);
@@ -698,7 +847,7 @@ Module(
       console.error("delsudo error:", error);
       await m.sendReply(Lang.DELSUDO_ERROR.format(error.message));
     }
-  }
+  },
 );
 
 const FILTER_SCOPES = ["chat", "global", "group", "dm"];
@@ -717,7 +866,7 @@ async function toggleFilter(message, input) {
   }
   if (!input) {
     return await message.sendReply(
-      Lang.FILTER_TOGGLE_NEED.format(helpPrefix())
+      Lang.FILTER_TOGGLE_NEED.format(helpPrefix()),
     );
   }
   // triggers can contain spaces, so only a trailing scope word is split off
@@ -727,9 +876,7 @@ async function toggleFilter(message, input) {
   const scope = scoped ? last : "chat";
   const trigger = (scoped ? words.slice(0, -1) : words).join(" ");
   if (scope !== "chat" && !message.fromOwner) {
-    return await message.sendReply(
-      Lang.FILTER_OWNER_ONLY.format(scope)
-    );
+    return await message.sendReply(Lang.FILTER_OWNER_ONLY.format(scope));
   }
   try {
     const toggled = await filter.toggle(trigger, message.jid, scope);
@@ -737,7 +884,9 @@ async function toggleFilter(message, input) {
       return await message.sendReply(Lang.FILTER_NOT_FOUND.format(trigger));
     }
     await message.sendReply(
-      (toggled.enabled ? Lang.FILTER_ENABLED : Lang.FILTER_DISABLED).format(trigger)
+      (toggled.enabled ? Lang.FILTER_ENABLED : Lang.FILTER_DISABLED).format(
+        trigger,
+      ),
     );
   } catch (error) {
     console.error("Filter toggle error:", error);
@@ -748,6 +897,7 @@ async function toggleFilter(message, input) {
 Module(
   {
     pattern: "toggle ?(.*)",
+    adminOnly: true,
     fromMe: false,
     desc: Lang.TOGGLE_DESC,
     usage: ".toggle img",
@@ -761,7 +911,7 @@ Module(
     if (!message.fromOwner) return;
     if (!input) {
       return await message.sendReply(
-        Lang.TOGGLE_EXAMPLE.replaceAll("{p}", helpPrefix())
+        Lang.TOGGLE_EXAMPLE.replaceAll("{p}", helpPrefix()),
       );
     }
     const name = input.toLowerCase();
@@ -771,29 +921,27 @@ Module(
       .map((cmd) => commandName(cmd));
     if (!availableCommands.includes(name))
       return await message.sendReply(
-        Lang.NOT_COMMAND.format(helpPrefix(), input)
+        Lang.NOT_COMMAND.format(helpPrefix(), input),
       );
     if (name == "toggle" || name == "setvar" || name == "getvar")
       return await message.sendReply(
-        Lang.CANT_DISABLE.format(helpPrefix(), name)
+        Lang.CANT_DISABLE.format(helpPrefix(), name),
       );
     const disabled = listOf(config.DISABLED_COMMANDS);
     if (!disabled.includes(name)) {
       disabled.push(name);
       await message.sendReply(
-        Lang.TURNED_OFF.format(name, name).replaceAll("{p}", helpPrefix())
+        Lang.TURNED_OFF.format(name, name).replaceAll("{p}", helpPrefix()),
       );
       return await setVar("DISABLED_COMMANDS", disabled.join(","), false);
     }
-    await message.sendReply(
-      Lang.TURNED_ON.format(helpPrefix(), name)
-    );
+    await message.sendReply(Lang.TURNED_ON.format(helpPrefix(), name));
     return await setVar(
       "DISABLED_COMMANDS",
       disabled.filter((x) => x != name).join(","),
-      false
+      false,
     );
-  }
+  },
 );
 
 Module(
@@ -808,39 +956,73 @@ Module(
     const { parseAliases } = require("../core/pipeline/dispatcher");
     const aliases = parseAliases(config.ALIASES);
     const save = () =>
-      setVar("ALIASES", [...aliases].map(([a, t]) => `${a}=${t}`).join(","), false);
-    const words = (match[1] || "").trim().toLowerCase().split(/\s+/).filter(Boolean);
+      setVar(
+        "ALIASES",
+        [...aliases].map(([a, t]) => `${a}=${t}`).join(","),
+        false,
+      );
+    const words = (match[1] || "")
+      .trim()
+      .toLowerCase()
+      .split(/\s+/)
+      .filter(Boolean);
 
     if (words.length === 0) {
-      if (!aliases.size) return await message.sendReply(Lang.ALIAS_NONE.replaceAll("{p}", p));
-      const lines = [...aliases].map(([a, t]) => Lang.ALIAS_LINE.format(a, t)).join("\n");
-      return await message.sendReply(Lang.ALIAS_LIST.format(lines).replaceAll("{p}", p));
+      if (!aliases.size)
+        return await message.sendReply(Lang.ALIAS_NONE.replaceAll("{p}", p));
+      const lines = [...aliases]
+        .map(([a, t]) => Lang.ALIAS_LINE.format(a, t))
+        .join("\n");
+      return await message.sendReply(
+        Lang.ALIAS_LIST.format(lines).replaceAll("{p}", p),
+      );
     }
 
     const strip = (w) => (p && w.startsWith(p) ? w.slice(p.length) : w);
     if (words[0] === "del" && words[1]) {
       const name = strip(words[1]);
-      if (!aliases.delete(name)) return await message.sendReply(Lang.ALIAS_NOT_FOUND.format(name).replaceAll("{p}", p));
+      if (!aliases.delete(name))
+        return await message.sendReply(
+          Lang.ALIAS_NOT_FOUND.format(name).replaceAll("{p}", p),
+        );
       await save();
-      return await message.sendReply(Lang.ALIAS_REMOVED.format(name).replaceAll("{p}", p));
+      return await message.sendReply(
+        Lang.ALIAS_REMOVED.format(name).replaceAll("{p}", p),
+      );
     }
 
-    if (words.length !== 2) return await message.sendReply(Lang.ALIAS_USAGE.replaceAll("{p}", p));
+    if (words.length !== 2)
+      return await message.sendReply(Lang.ALIAS_USAGE.replaceAll("{p}", p));
     const [name, target] = words.map(strip);
-    if (!/^[\p{L}\p{N}]{1,20}$/u.test(name)) return await message.sendReply(Lang.ALIAS_BAD_NAME);
+    if (!/^[\p{L}\p{N}]{1,20}$/u.test(name))
+      return await message.sendReply(Lang.ALIAS_BAD_NAME);
     const { commands } = require("../main");
-    const names = new Set(commands.filter((x) => x.pattern).map((cmd) => commandName(cmd)));
+    const names = new Set(
+      commands.filter((x) => x.pattern).map((cmd) => commandName(cmd)),
+    );
     // an alias over a real command would hide it
-    if (names.has(name)) return await message.sendReply(Lang.ALIAS_TAKEN.format(name).replaceAll("{p}", p));
-    if (!names.has(target)) return await message.sendReply(Lang.NOT_COMMAND.format(p, target));
+    if (names.has(name))
+      return await message.sendReply(
+        Lang.ALIAS_TAKEN.format(name).replaceAll("{p}", p),
+      );
+    if (!names.has(target))
+      return await message.sendReply(Lang.NOT_COMMAND.format(p, target));
     aliases.set(name, target);
     await save();
-    return await message.sendReply(Lang.ALIAS_SET.format(name, target).replaceAll("{p}", p));
-  }
+    return await message.sendReply(
+      Lang.ALIAS_SET.format(name, target).replaceAll("{p}", p),
+    );
+  },
 );
 
 const settingByTitle = (title) =>
-  catalog.allSettings().find((s) => s.title.toLowerCase() === String(title || "").trim().toLowerCase()) || null;
+  catalog.allSettings().find(
+    (s) =>
+      s.title.toLowerCase() ===
+      String(title || "")
+        .trim()
+        .toLowerCase(),
+  ) || null;
 
 // number replies to a text-mode menu or detail card; titles are matched first so
 // menus sent by an older version (different order) still resolve correctly

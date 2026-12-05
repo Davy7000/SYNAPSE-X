@@ -1,7 +1,13 @@
+// Copyright (C) 2021-2026 Sourav K (Twilight)
+//
+// Part of 𝐒𝐘𝐍𝐀𝐏𝐒𝐄-𝐗 모-MD, free software under version 3 of the GNU General Public
+// License with additional terms. See the LICENSE and NOTICE files.
+
 const { Module } = require("../main");
 const config = require("../config");
 const { handleSettingsReply } = require("./manage");
 const { helpPrefix } = require("../core/plugins/registry");
+const { hostOnly } = require("./utils/guards");
 const { getString } = require("./utils/lang");
 const Lang = getString("owner_tools");
 
@@ -13,7 +19,7 @@ Module(
   },
   async (message, match) => {
     return await message.sendReply(Lang.PLATFORM.format(config.PLATFORM));
-  }
+  },
 );
 
 Module(
@@ -40,10 +46,8 @@ Module(
     const osUptime = formatTime(Math.floor(require("os").uptime()));
     const processUptime = formatTime(Math.floor(process.uptime()));
 
-    return await message.sendReply(
-      Lang.UPTIME.format(osUptime, processUptime)
-    );
-  }
+    return await message.sendReply(Lang.UPTIME.format(osUptime, processUptime));
+  },
 );
 Module(
   {
@@ -52,14 +56,18 @@ Module(
   },
   async (message) => {
     if (await handleSettingsReply(message)) return;
-    // the registration also lets sudo users in; eval is the bot account's alone
-    if (message.fromMe && !config.DISABLE_EVAL && message.message?.startsWith(">")) {
+    if (
+      message.fromOwner &&
+      !config.DISABLE_EVAL &&
+      message.message?.startsWith(">")
+    ) {
+      if (!(await hostOnly(message, { silent: true }))) return;
       var m = message;
       const util = require("util");
       const js = (x) => JSON.stringify(x, null, 2);
       try {
         let return_val = await eval(
-          `(async () => { ${message.message.replace(">", "")} })()`
+          `(async () => { ${message.message.replace(">", "")} })()`,
         );
         if (return_val && typeof return_val !== "string")
           return_val = util.inspect(return_val);
@@ -80,12 +88,13 @@ Module(
         if (e) {
           const p = helpPrefix();
           const warn =
-            config.DISABLE_EVAL === ""
-              ? Lang.EVAL_WARN.format(p, p)
-              : "";
-          await message.sendMessage(Lang.EVAL_ERROR.format(warn, readMore) + util.format(e), "text");
+            config.DISABLE_EVAL === "" ? Lang.EVAL_WARN.format(p, p) : "";
+          await message.sendMessage(
+            Lang.EVAL_ERROR.format(warn, readMore) + util.format(e),
+            "text",
+          );
         }
       }
     }
-  }
+  },
 );

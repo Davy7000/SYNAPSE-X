@@ -1,4 +1,8 @@
-// kicks non-admin accounts that send with a known bot message id prefix
+// Copyright (C) 2021-2026 Sourav K (Twilight)
+//
+// Part of 𝐒𝐘𝐍𝐀𝐏𝐒𝐄-𝐗 모-MD, free software under version 3 of the GNU General Public
+// License with additional terms. See the LICENSE and NOTICE files.
+
 const { antibot } = require("../../db/functions");
 const { inSpamScope } = require("./scope");
 
@@ -15,7 +19,9 @@ module.exports = async function antibotGuard(env, next) {
       BOT_ID_PREFIXES.some((prefix) => msg.key.id.startsWith(prefix))
     ) {
       const metadata = await sock.groupMetadata(jid);
-      const admins = metadata.participants.filter((v) => v.admin).map((x) => x.id);
+      const admins = metadata.participants
+        .filter((v) => v.admin)
+        .map((x) => x.id);
       const senderJid = msg.key.participant || msg.key.participantAlt;
       if (!admins.includes(senderJid)) {
         await sock.sendMessage(

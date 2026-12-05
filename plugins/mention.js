@@ -1,8 +1,18 @@
+// Copyright (C) 2021-2026 Sourav K (Twilight)
+//
+// Part of 𝐒𝐘𝐍𝐀𝐏𝐒𝐄-𝐗 모-MD, free software under version 3 of the GNU General Public
+// License with additional terms. See the LICENSE and NOTICE files.
+
 const { Module } = require("../main");
 const config = require("../config");
 const { isSudo } = require("../core/sudo");
 const { botIds } = require("../core/identity");
-const { uploadToCatbox } = require("./utils/upload");
+const {
+  saveMedia,
+  loadMedia,
+  deleteMedia,
+  MAX_MEDIA_BYTES,
+} = require("../core/db/models/media");
 const { cooldown, accountKey } = require("./utils");
 
 const fs = require("fs");
@@ -10,7 +20,7 @@ const path = require("path");
 
 const { helpPrefix } = require("../core/plugins/registry");
 
-const { setVar, delVar } = require("./manage");
+const { setVar } = require("./manage");
 const { getString } = require("./utils/lang");
 const Lang = getString("mention");
 
@@ -31,6 +41,7 @@ function getMentionReply() {
 
 async function setMentionReply(data) {
   try {
+    if (!data.media) await deleteMedia("mention");
     return await setVar("MENTION_REPLY", JSON.stringify(data));
   } catch (error) {
     console.error("Error setting mention reply:", error);
@@ -40,7 +51,8 @@ async function setMentionReply(data) {
 
 async function deleteMentionReply() {
   try {
-    return await delVar("MENTION_REPLY");
+    await deleteMedia("mention");
+    return await setVar("MENTION_REPLY", "");
   } catch (error) {
     console.error("Error deleting mention reply:", error);
     return false;
@@ -65,9 +77,7 @@ Module(
     const p = helpPrefix();
 
     if (!subcommand) {
-      return await message.sendReply(
-        Lang.NEED_SUB.replaceAll("{p}", p)
-      );
+      return await message.sendReply(Lang.NEED_SUB.replaceAll("{p}", p));
     }
 
     switch (subcommand) {
@@ -84,9 +94,7 @@ Module(
       case "show":
         const mentionData = getMentionReply();
         if (!mentionData) {
-          return await message.sendReply(
-            Lang.NOT_SET.replaceAll("{p}", p)
-          );
+          return await message.sendReply(Lang.NOT_SET.replaceAll("{p}", p));
         }
 
         let responseText = Lang.CURRENT;
@@ -97,7 +105,9 @@ Module(
         if (mentionData.url) {
           responseText += Lang.MEDIA_URL.format(mentionData.url);
         }
-        responseText += Lang.SET_ON.format(new Date(mentionData.timestamp).toLocaleString());
+        responseText += Lang.SET_ON.format(
+          new Date(mentionData.timestamp).toLocaleString(),
+        );
 
         return await message.sendReply(responseText);
 
@@ -127,32 +137,28 @@ Module(
               else if (replyMsg.sticker) mediaType = "sticker";
 
               const downloadedFilePath = await replyMsg.download();
-
-              let uploadResult = null;
+              let data;
               try {
-                uploadResult = await uploadToCatbox(downloadedFilePath);
-              } catch (error) {
-                console.error("Mention media upload failed:", error.message);
+                data = fs.readFileSync(downloadedFilePath);
               } finally {
                 fs.rmSync(downloadedFilePath, { force: true });
               }
-
-              if (uploadResult && /^https?:\/\//i.test(uploadResult.url)) {
-                mentionData.type = mediaType;
-                mentionData.url = uploadResult.url;
-                mentionData.caption = replyMsg.text || "";
-              } else {
+              if (data.length > MAX_MEDIA_BYTES) {
                 return await message.sendReply(
-                  Lang.UPLOAD_FAILED
+                  Lang.TOO_LARGE.format(
+                    Math.round(MAX_MEDIA_BYTES / 1024 / 1024),
+                  ),
                 );
               }
+              await saveMedia("mention", data, replyMsg.mimetype || null);
+              mentionData.type = mediaType;
+              mentionData.media = "mention";
+              mentionData.caption = replyMsg.caption || "";
             } else if (replyMsg.text) {
               mentionData.type = "text";
               mentionData.content = replyMsg.text;
             } else {
-              return await message.sendReply(
-                Lang.UNSUPPORTED
-              );
+              return await message.sendReply(Lang.UNSUPPORTED);
             }
 
             const success = await setMentionReply(mentionData);
@@ -160,17 +166,15 @@ Module(
               return await message.sendReply(
                 Lang.SET_MEDIA.format(
                   mentionData.type.toUpperCase(),
-                  mentionData.content || mentionData.caption || Lang.MEDIA_FILE
-                )
+                  mentionData.content || mentionData.caption || Lang.MEDIA_FILE,
+                ),
               );
             } else {
               return await message.sendReply(Lang.SET_FAILED);
             }
           } catch (error) {
             console.error("Error setting mention reply:", error);
-            return await message.sendReply(
-              Lang.SET_ERROR
-            );
+            return await message.sendReply(Lang.SET_ERROR);
           }
         }
 
@@ -186,16 +190,14 @@ Module(
           const success = await setMentionReply(mentionData);
           if (success) {
             return await message.sendReply(
-              Lang.SET_TEXT.format(mentionData.content)
+              Lang.SET_TEXT.format(mentionData.content),
             );
           } else {
             return await message.sendReply(Lang.SET_FAILED);
           }
         }
 
-        return await message.sendReply(
-          Lang.NEED_INPUT.replaceAll("{p}", p)
-        );
+        return await message.sendReply(Lang.NEED_INPUT.replaceAll("{p}", p));
 
       case "help":
         const helpText = Lang.HELP.replaceAll("{p}", p);
@@ -204,10 +206,10 @@ Module(
 
       default:
         return await message.sendReply(
-          Lang.UNKNOWN.format(subcommand).replaceAll("{p}", p)
+          Lang.UNKNOWN.format(subcommand).replaceAll("{p}", p),
         );
     }
-  }
+  },
 );
 
 Module(
@@ -217,7 +219,7 @@ Module(
   },
   async (message) => {
     try {
-      if (message.fromBot) return;
+      if (message.fromMe || message.fromBot) return;
       if (
         !message.mention ||
         !Array.isArray(message.mention) ||
@@ -256,6 +258,12 @@ Module(
 
       if (!cooldown(accountKey("mention", message.jid), 30 * 1000)) return;
 
+      let source = mentionData.url ? { url: mentionData.url } : null;
+      if (mentionData.media) {
+        const stored = await loadMedia(mentionData.media);
+        if (stored) source = stored.data;
+      }
+
       switch (mentionData.type) {
         case "text":
           if (mentionData.content) {
@@ -264,24 +272,24 @@ Module(
           break;
 
         case "image":
-          if (mentionData.url) {
-            await message.sendReply({ url: mentionData.url }, "image", {
+          if (source) {
+            await message.sendReply(source, "image", {
               caption: mentionData.caption || "",
             });
           }
           break;
 
         case "video":
-          if (mentionData.url) {
-            await message.sendReply({ url: mentionData.url }, "video", {
+          if (source) {
+            await message.sendReply(source, "video", {
               caption: mentionData.caption || "",
             });
           }
           break;
 
         case "audio":
-          if (mentionData.url) {
-            await message.sendReply({ url: mentionData.url }, "audio", {
+          if (source) {
+            await message.sendReply(source, "audio", {
               ptt: true,
               mimetype: "audio/mpeg",
             });
@@ -289,14 +297,14 @@ Module(
           break;
 
         case "sticker":
-          if (mentionData.url) {
-            await message.sendReply({ url: mentionData.url }, "sticker");
+          if (source) {
+            await message.sendReply(source, "sticker");
           }
           break;
 
         case "document":
-          if (mentionData.url) {
-            await message.sendReply({ url: mentionData.url }, "document", {
+          if (source) {
+            await message.sendReply(source, "document", {
               caption: mentionData.caption || "",
             });
           }
@@ -305,5 +313,5 @@ Module(
     } catch (error) {
       console.error("Error in auto mention reply:", error);
     }
-  }
+  },
 );

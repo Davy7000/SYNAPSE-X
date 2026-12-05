@@ -1,4 +1,8 @@
-// keeps the tail of stdout/stderr in memory, and reads pm2's log files, for the .log command
+// Copyright (C) 2021-2026 Sourav K (Twilight)
+//
+// Part of 𝐒𝐘𝐍𝐀𝐏𝐒𝐄-𝐗 모-MD, free software under version 3 of the GNU General Public
+// License with additional terms. See the LICENSE and NOTICE files.
+
 const fs = require("fs");
 
 const MAX_BUFFER_BYTES = 512 * 1024;
@@ -11,7 +15,12 @@ let installed = false;
 const stripAnsi = (s) => s.replace(/\x1b\[[0-9;?]*[A-Za-z]/g, "");
 
 function push(kind, chunk) {
-  const text = typeof chunk === "string" ? chunk : Buffer.isBuffer(chunk) ? chunk.toString("utf8") : String(chunk);
+  const text =
+    typeof chunk === "string"
+      ? chunk
+      : Buffer.isBuffer(chunk)
+        ? chunk.toString("utf8")
+        : String(chunk);
   if (!text) return;
   const stamped = `[${new Date().toISOString()}] ${text}`;
   buffers[kind].push(stamped);
@@ -53,7 +62,6 @@ function readFileTail(filePath, lines) {
     fd = fs.openSync(filePath, "r");
     fs.readSync(fd, buf, 0, length, size - length);
     let text = buf.toString("utf8");
-    // drop the partial first line when we started mid-file
     if (length < size) text = text.slice(text.indexOf("\n") + 1);
     return lastLines(text, lines);
   } catch {

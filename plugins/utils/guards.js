@@ -1,27 +1,48 @@
+// Copyright (C) 2021-2026 Sourav K (Twilight)
+//
+// Part of 𝐒𝐘𝐍𝐀𝐏𝐒𝐄-𝐗 모-MD, free software under version 3 of the GNU General Public
+// License with additional terms. See the LICENSE and NOTICE files.
+
 const dns = require("node:dns").promises;
 const fs = require("node:fs");
 const net = require("node:net");
 const config = require("../../config");
+const { adminAccessFor } = require("../../core/identity");
 const context = require("../../core/context");
+const { isHatchedId } = require("../../core/session/hatchery");
 const { uniqueTempPath } = require("../../core/helpers");
 const { isAdmin } = require("./misc");
 const { getString } = require("./lang");
 const Lang = getString("utils");
 
-async function groupAdminGuard(message, { botAdmin = false, ownerOnly = false } = {}) {
+async function groupAdminGuard(
+  message,
+  { botAdmin = false, ownerOnly = false } = {},
+) {
   if (!message.isGroup) {
-    await message.sendReply(Lang.GROUP_ONLY);
+    if (message.fromOwner) await message.sendReply(Lang.GROUP_ONLY);
     return false;
   }
   const allowed =
     message.fromOwner ||
-    (!ownerOnly && config.ADMIN_ACCESS && (await isAdmin(message, message.sender)));
+    (!ownerOnly &&
+      adminAccessFor(message.jid) &&
+      (await isAdmin(message, message.sender)));
   if (!allowed) return false;
   if (botAdmin && !(await isAdmin(message))) {
     await message.sendReply(Lang.NOT_ADMIN);
     return false;
   }
   return true;
+}
+
+// hatched bots may belong to another user, so block host-wide operations
+async function hostOnly(message, { silent = false } = {}) {
+  const sessionId =
+    context.current()?.sessionId ?? context.current()?.bot?.sessionId;
+  if (!isHatchedId(sessionId)) return true;
+  if (!silent && message?.sendReply) await message.sendReply(Lang.HOST_ONLY);
+  return false;
 }
 
 const cooling = new Map();
@@ -36,7 +57,8 @@ function cooldown(key, ms) {
   return true;
 }
 
-const accountKey = (...parts) => [context.accountId() || "_", ...parts].join(":");
+const accountKey = (...parts) =>
+  [context.accountId() || "_", ...parts].join(":");
 
 async function withTempFile(name, fn) {
   const file = uniqueTempPath(name);
@@ -120,11 +142,15 @@ async function isPublicHttpUrl(urlString) {
   }
   if (url.protocol !== "http:" && url.protocol !== "https:") return false;
   const host = url.hostname.replace(/^\[|\]$/g, "").toLowerCase();
-  if (!host || host === "localhost" || host.endsWith(".localhost")) return false;
+  if (!host || host === "localhost" || host.endsWith(".localhost"))
+    return false;
   if (net.isIP(host)) return !isPrivateAddress(host);
   try {
     const addresses = await dns.lookup(host, { all: true });
-    return addresses.length > 0 && addresses.every((a) => !isPrivateAddress(a.address));
+    return (
+      addresses.length > 0 &&
+      addresses.every((a) => !isPrivateAddress(a.address))
+    );
   } catch (_) {
     return false;
   }
@@ -132,6 +158,7 @@ async function isPublicHttpUrl(urlString) {
 
 module.exports = {
   groupAdminGuard,
+  hostOnly,
   cooldown,
   accountKey,
   withTempFile,

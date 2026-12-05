@@ -1,12 +1,28 @@
+// Copyright (C) 2021-2026 Sourav K (Twilight)
+//
+// Part of 𝐒𝐘𝐍𝐀𝐏𝐒𝐄-𝐗 모-MD, free software under version 3 of the GNU General Public
+// License with additional terms. See the LICENSE and NOTICE files.
+
 const { Module, commands } = require("../main");
 const config = require("../config");
-const { helpPrefix, patternFor, commandName } = require("../core/plugins/registry");
+const {
+  helpPrefix,
+  patternFor,
+  commandName,
+} = require("../core/plugins/registry");
 const { parseText } = require("../core/pipeline/normalize");
 const { queue, applyAlias } = require("../core/pipeline/dispatcher");
 const { setVar } = require("./manage");
 const { getString } = require("./utils/lang");
 const Lang = getString("autodl");
-const { downloadGram, pinterestDl, tiktok, fb, spotifyTrack, accountKey } = require("./utils");
+const {
+  downloadGram,
+  pinterestDl,
+  tiktok,
+  fb,
+  spotifyTrack,
+  accountKey,
+} = require("./utils");
 const {
   getVideoInfo,
   searchYoutube,
@@ -20,7 +36,7 @@ const {
 
 const URL_PATTERNS = {
   instagram:
-    /^https?:\/\/(?:www\.)?instagram\.com\/(?:p\/[A-Za-z0-9_-]+\/?|reel\/[A-Za-z0-9_-]+\/?|tv\/[A-Za-z0-9_-]+\/?|stories\/[A-Za-z0-9_.-]+\/\d+\/?)(?:\?.*)?$/i,
+    /^https?:\/\/(?:www\.)?instagram\.com\/(?:p\/[A-Za-z0-9_-]+\/?|share\/(?:(?:p|reel|tv)\/)?[A-Za-z0-9_-]+\/?|reel\/[A-Za-z0-9_-]+\/?|tv\/[A-Za-z0-9_-]+\/?|stories\/[A-Za-z0-9_.-]+\/\d+\/?)(?:[?&].*)?$/i,
   youtube:
     /^https?:\/\/(?:www\.)?(?:youtube\.com\/(?:watch\?v=|shorts\/[A-Za-z0-9_-]+\/?)|youtu\.be\/)([A-Za-z0-9_-]{11})?(?:[\?&].*)?$/i,
   spotify:
@@ -60,7 +76,6 @@ function detectPlatform(url) {
   return null;
 }
 
-// true when the dispatcher will run one of the download commands for this text
 function isAlreadyCommand(text) {
   const parsed = applyAlias(parseText(text));
   if (!parsed) return false;
@@ -97,7 +112,8 @@ async function downloadYoutube(message, text, link) {
     await message.sendReply(menu);
   } catch (err) {
     if (config.DEBUG) console.error("[AutoDL YT]", err?.message || err);
-    if (err.code === "YT_LIMIT" || err.code === "YT_LOGIN_REQUIRED") await message.sendReply(failureText(err));
+    if (err.code === "YT_LIMIT" || err.code === "YT_LOGIN_REQUIRED")
+      await message.sendReply(failureText(err));
     else await message.react("❌");
   }
 }
@@ -106,8 +122,11 @@ async function downloadInstagram(message, urls) {
   const allMediaUrls = [];
   const quotedMessage = message.reply_message ? message.quoted : message.data;
 
-  for (const url of urls) {
+  const { checkRedirect } = require("./social");
+
+  for (const link of urls) {
     try {
+      const url = await checkRedirect(link);
       const downloadResult = await downloadGram(url);
       if (downloadResult && downloadResult.length) {
         allMediaUrls.push(...downloadResult);
@@ -147,7 +166,8 @@ async function downloadPinterest(message, urls) {
         allMediaUrls.push(pinterestResult.result);
       }
     } catch (err) {
-      if (config.DEBUG) console.error("[AutoDL Pinterest]", err?.message || err);
+      if (config.DEBUG)
+        console.error("[AutoDL Pinterest]", err?.message || err);
     }
   }
 
@@ -157,11 +177,15 @@ async function downloadPinterest(message, urls) {
   }
 
   if (allMediaUrls.length === 1) {
-    await message.sendMessage({ url: allMediaUrls[0] }, "video", {
-      quoted: quotedMessage,
-    });
+    await message.sendMessage(
+      { url: allMediaUrls[0] },
+      isImageUrl(allMediaUrls[0]) ? "image" : "video",
+      { quoted: quotedMessage },
+    );
   } else {
-    const albumObject = allMediaUrls.map((mediaUrl) => ({ video: mediaUrl }));
+    const albumObject = allMediaUrls.map((mediaUrl) =>
+      isImageUrl(mediaUrl) ? { image: mediaUrl } : { video: mediaUrl },
+    );
     await message.client.albumMessage(message.jid, albumObject, message.data);
   }
 }
@@ -199,7 +223,6 @@ async function downloadSpotify(message, url) {
   }
 }
 
-// one platform per message, in this order; for most only the first link is taken
 async function downloadLinks(message, text, platformGroups) {
   try {
     if (platformGroups.youtube) {
@@ -240,22 +263,40 @@ async function downloadLinks(message, text, platformGroups) {
   }
 }
 
+const chatList = (key) =>
+  String(config[key] || "")
+    .split(",")
+    .map((s) => s.trim())
+    .filter(Boolean);
+
+function autodlOn(chatJid) {
+  if (chatList("AUTODL_OFF").includes(chatJid)) return false;
+  const isGroup = chatJid.includes("@g.us");
+  return (
+    chatList("AUTODL").includes(chatJid) ||
+    (isGroup && config.AUTODL_ALL_GROUPS === "true") ||
+    (!isGroup && config.AUTODL_ALL_DMS === "true")
+  );
+}
+
+function captionText(message) {
+  const content = message.data?.message;
+  return (
+    content?.imageMessage?.caption ||
+    content?.videoMessage?.caption ||
+    content?.documentMessage?.caption ||
+    content?.documentWithCaptionMessage?.message?.documentMessage?.caption ||
+    ""
+  );
+}
+
 Module({ on: "text" }, async (message) => {
   try {
     if (message.fromBot) return;
     const chatJid = message.jid;
-    const isGroup = chatJid.includes("@g.us");
-    const enabled = String(config.AUTODL || "")
-      .split(",")
-      .map((s) => s.trim())
-      .filter(Boolean);
-    const autodlEnabledForChat =
-      enabled.includes(chatJid) ||
-      (isGroup && config.AUTODL_ALL_GROUPS === "true") ||
-      (!isGroup && config.AUTODL_ALL_DMS === "true");
-    if (!autodlEnabledForChat) return;
+    if (!autodlOn(chatJid)) return;
 
-    const text = message.text || "";
+    const text = message.text || captionText(message);
     if (isAlreadyCommand(text)) return;
 
     const platformGroups = {};
@@ -266,10 +307,14 @@ Module({ on: "text" }, async (message) => {
     if (!Object.keys(platformGroups).length) return;
 
     await message.react("⬇️");
-    await queue(accountKey(chatJid), () => downloadLinks(message, text, platformGroups), {
-      name: "autodl",
-      jid: chatJid,
-    });
+    await queue(
+      accountKey(chatJid),
+      () => downloadLinks(message, text, platformGroups),
+      {
+        name: "autodl",
+        jid: chatJid,
+      },
+    );
   } catch (err) {
     if (config.DEBUG) console.error("[AutoDL]", err?.message || err);
   }
@@ -285,7 +330,8 @@ Module(
   async (message, match) => {
     const input = match[1]?.trim();
     const chatJid = message.jid;
-    const say = (text, ...args) => message.sendReply(text.format(...args).replaceAll("{p}", helpPrefix()));
+    const say = (text, ...args) =>
+      message.sendReply(text.format(...args).replaceAll("{p}", helpPrefix()));
     const onOff = (on) => (on ? Lang.ENABLED : Lang.DISABLED);
 
     const readList = () => {
@@ -301,8 +347,7 @@ Module(
     };
 
     if (!input) {
-      const enabledList = readList();
-      const enabled = enabledList.includes(chatJid);
+      const enabled = autodlOn(chatJid);
       const globalGroups = config.AUTODL_ALL_GROUPS === "true";
       const globalDMs = config.AUTODL_ALL_DMS === "true";
 
@@ -311,7 +356,7 @@ Module(
         chatJid.includes("@g.us") ? Lang.GROUP : Lang.DM,
         onOff(enabled),
         onOff(globalGroups),
-        onOff(globalDMs)
+        onOff(globalDMs),
       );
     }
 
@@ -330,6 +375,12 @@ Module(
         const enabledList = readList();
         if (!enabledList.includes(chatJid)) enabledList.push(chatJid);
         await setVar("AUTODL", enabledList.join(","));
+        const off = chatList("AUTODL_OFF");
+        if (off.includes(chatJid))
+          await setVar(
+            "AUTODL_OFF",
+            off.filter((x) => x !== chatJid).join(","),
+          );
         return await say(Lang.ON_CHAT);
       }
     }
@@ -344,6 +395,10 @@ Module(
       } else {
         const enabledList = readList().filter((x) => x !== chatJid);
         await setVar("AUTODL", enabledList.join(","));
+        await setVar(
+          "AUTODL_OFF",
+          [...new Set([...chatList("AUTODL_OFF"), chatJid])].join(","),
+        );
         return await say(Lang.OFF_CHAT);
       }
     }
@@ -356,11 +411,11 @@ Module(
         Lang.STATUS.format(
           enabledList.length > 0 ? enabledList.join(", ") : Lang.NONE,
           onOff(globalGroups),
-          onOff(globalDMs)
-        )
+          onOff(globalDMs),
+        ),
       );
     }
 
     return await message.sendReply(Lang.UNKNOWN.format(cmd));
-  }
+  },
 );

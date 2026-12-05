@@ -1,7 +1,13 @@
+// Copyright (C) 2021-2026 Sourav K (Twilight)
+//
+// Part of 𝐒𝐘𝐍𝐀𝐏𝐒𝐄-𝐗 모-MD, free software under version 3 of the GNU General Public
+// License with additional terms. See the LICENSE and NOTICE files.
+
 const { Module } = require("../main");
 const config = require("../config");
 const {
   isAdmin,
+  kickMember,
   getWarn,
   setWarn,
   resetWarn,
@@ -12,7 +18,7 @@ const {
 } = require("./utils");
 const { setVar } = require("./manage");
 const { isSudo } = require("../core/sudo");
-const { isBot } = require("../core/identity");
+const { isBot, adminAccessFor } = require("../core/identity");
 
 const { helpPrefix } = require("../core/plugins/registry");
 const { getString } = require("./utils/lang");
@@ -39,13 +45,21 @@ async function checkWarnings(message, targetUser) {
       targetNumericId,
       currentWarns,
       getWarnLimit(),
-      remaining > 0 ? remaining : 0
+      remaining > 0 ? remaining : 0,
     );
 
+    const mentions = [targetUser];
     warnings.slice(0, 5).forEach((warn, index) => {
       const date = new Date(warn.timestamp).toLocaleString();
-      const warnedByNumeric = warn.warnedBy?.split("@")[0];
-      warningsList += Lang.HISTORY_ITEM.format(index + 1, warn.reason, warnedByNumeric, date);
+      const warnedBy = warn.warnedBy.replace(/:\d+(?=@)/, "");
+      const warnedByNumeric = warnedBy.split("@")[0];
+      mentions.push(warnedBy);
+      warningsList += Lang.HISTORY_ITEM.format(
+        index + 1,
+        warn.reason,
+        warnedByNumeric,
+        date,
+      );
     });
 
     if (warnings.length > 5) {
@@ -60,7 +74,7 @@ async function checkWarnings(message, targetUser) {
 
     await message.client.sendMessage(message.jid, {
       text: warningsList,
-      mentions: [targetUser, ...warnings.slice(0, 5).map((w) => w.warnedBy)],
+      mentions,
     });
   } catch (error) {
     console.error("Warning check error:", error);
@@ -79,7 +93,7 @@ async function listWarnings(message) {
     let warnList = Lang.LIST_HEADER.format(getWarnLimit());
 
     const sortedUsers = Object.entries(allWarnings).sort(
-      ([, a], [, b]) => b.length - a.length
+      ([, a], [, b]) => b.length - a.length,
     );
 
     let mentions = [];
@@ -92,15 +106,22 @@ async function listWarnings(message) {
         remaining <= 0
           ? Lang.STATUS_EXCEEDED
           : remaining === 1
-          ? Lang.STATUS_FINAL
-          : Lang.STATUS_REMAINING.format(remaining);
+            ? Lang.STATUS_FINAL
+            : Lang.STATUS_REMAINING.format(remaining);
 
-      warnList += Lang.LIST_ITEM.format(index + 1, userNumericId, warnCount, getWarnLimit(), status);
+      warnList += Lang.LIST_ITEM.format(
+        index + 1,
+        userNumericId,
+        warnCount,
+        getWarnLimit(),
+        status,
+      );
 
       if (userWarnings.length > 0) {
         const latestWarning = userWarnings[0];
         warnList += Lang.LIST_LATEST.format(
-          latestWarning.reason.substring(0, 30) + (latestWarning.reason.length > 30 ? "..." : "")
+          latestWarning.reason.substring(0, 30) +
+            (latestWarning.reason.length > 30 ? "..." : ""),
         );
       }
       warnList += "\n";
@@ -127,7 +148,7 @@ async function warnStats(message) {
     const totalUsers = Object.keys(allWarnings).length;
     const totalWarnings = Object.values(allWarnings).reduce(
       (sum, warnings) => sum + warnings.length,
-      0
+      0,
     );
 
     let atLimit = 0;
@@ -142,7 +163,15 @@ async function warnStats(message) {
     });
 
     await message.sendReply(
-      Lang.STATS.format(getWarnLimit(), totalUsers, totalWarnings, atLimit, nearLimit, safe, helpPrefix())
+      Lang.STATS.format(
+        getWarnLimit(),
+        totalUsers,
+        totalWarnings,
+        atLimit,
+        nearLimit,
+        safe,
+        helpPrefix(),
+      ),
     );
   } catch (error) {
     console.error("Warning stats error:", error);
@@ -153,6 +182,7 @@ async function warnStats(message) {
 Module(
   {
     pattern: "warn(ings|list|stats)?(?:\\s+(.*))?$",
+    adminOnly: true,
     fromMe: false,
     desc: Lang.WARN_DESC,
     usage: Lang.WARN_USAGE,
@@ -179,9 +209,16 @@ Module(
       return await checkWarnings(message, user);
     }
 
-    const targetUser = message.mention?.[0] || message.reply_message?.jid;
+    const leadingNumber = args.match(/^@(\d+)/)?.[1];
+    const leadingMention = message.mention?.find(
+      (jid) => jid.split(/[:@]/)[0] === leadingNumber,
+    );
+    const targetUser =
+      leadingMention || message.reply_message?.jid || message.mention?.[0];
     if (!targetUser) {
-      return await message.sendReply(Lang.WARN_HELP.replaceAll("{p}", helpPrefix()));
+      return await message.sendReply(
+        Lang.WARN_HELP.replaceAll("{p}", helpPrefix()),
+      );
     }
 
     const isTargetAdmin = await isAdmin(message, targetUser);
@@ -196,8 +233,7 @@ Module(
     const targetNumericId = targetUser?.split("@")[0];
     let rawReason = args || Lang.NO_REASON;
     const mentionRegex = new RegExp(`@${targetNumericId}\\s*`, "g");
-    const reason =
-      rawReason.replace(mentionRegex, "").trim() || Lang.NO_REASON;
+    const reason = rawReason.replace(mentionRegex, "").trim() || Lang.NO_REASON;
 
     try {
       await setWarn(message.jid, targetUser, reason, message.sender);
@@ -207,28 +243,39 @@ Module(
       const remaining = warnData.remaining;
 
       if (warnData.exceeded) {
-        try {
-          await message.client.groupParticipantsUpdate(
-            message.jid,
-            [targetUser],
-            "remove"
-          );
-
-          await message.client.sendMessage(message.jid, {
-            text: Lang.KICKED.format(targetNumericId, reason, currentWarns, getWarnLimit()),
-            mentions: [targetUser],
-          });
-        } catch (kickError) {
-          await message.client.sendMessage(message.jid, {
-            text: Lang.KICK_FAILED.format(targetNumericId, currentWarns, getWarnLimit()),
-            mentions: [targetUser],
-          });
-        }
+        const kicked = await kickMember(
+          message.client,
+          message.jid,
+          targetUser,
+        );
+        await message.client.sendMessage(message.jid, {
+          text: kicked
+            ? Lang.KICKED.format(
+                targetNumericId,
+                reason,
+                currentWarns,
+                getWarnLimit(),
+              )
+            : Lang.KICK_FAILED.format(
+                targetNumericId,
+                currentWarns,
+                getWarnLimit(),
+              ),
+          mentions: [targetUser],
+        });
       } else {
         await message.client.sendMessage(message.jid, {
           text:
-            Lang.WARNED.format(targetNumericId, reason, currentWarns, getWarnLimit(), remaining) +
-            (remaining === 1 ? Lang.WARNED_LAST : Lang.WARNED_MORE.format(remaining)),
+            Lang.WARNED.format(
+              targetNumericId,
+              reason,
+              currentWarns,
+              getWarnLimit(),
+              remaining,
+            ) +
+            (remaining === 1
+              ? Lang.WARNED_LAST
+              : Lang.WARNED_MORE.format(remaining)),
           mentions: [targetUser],
         });
       }
@@ -236,22 +283,25 @@ Module(
       console.error("Warning error:", error);
       await message.sendReply(Lang.WARN_FAILED);
     }
-  }
+  },
 );
 
 Module(
   {
     pattern: "rmwarn ?(.*)",
+    adminOnly: true,
     fromMe: false,
     desc: Lang.RMWARN_DESC,
     usage: ".rmwarn @user\n.rmwarn reply",
     use: "group",
   },
   async (message, match) => {
-    if (!message.isGroup)
-      return await message.sendReply(Lang.GROUP_ONLY);
+    if (!message.isGroup) {
+      if (message.fromOwner) await message.sendReply(Lang.GROUP_ONLY);
+      return;
+    }
 
-    let adminAccess = config.ADMIN_ACCESS
+    let adminAccess = adminAccessFor(message.jid)
       ? await isAdmin(message, message.sender)
       : false;
     if (!message.fromOwner && !adminAccess) return;
@@ -281,7 +331,7 @@ Module(
           text: Lang.REMOVED.format(
             targetNumericId,
             newCount,
-            newCount === 0 ? Lang.CLEAN_RECORD : Lang.STILL_WARNED
+            newCount === 0 ? Lang.CLEAN_RECORD : Lang.STILL_WARNED,
           ),
           mentions: [targetUser],
         });
@@ -292,27 +342,28 @@ Module(
       console.error("Warning removal error:", error);
       await message.sendReply(Lang.REMOVE_FAILED);
     }
-  }
+  },
 );
 
 Module(
   {
     pattern: "resetwarn ?(.*)",
+    adminOnly: true,
     fromMe: false,
     desc: Lang.RESETWARN_DESC,
     usage: ".resetwarn @user\n.resetwarn reply",
     use: "group",
   },
   async (message, match) => {
-    if (!message.isGroup)
-      return await message.sendReply(Lang.GROUP_ONLY);
+    if (!message.isGroup) {
+      if (message.fromOwner) await message.sendReply(Lang.GROUP_ONLY);
+      return;
+    }
 
-    let adminAccess = config.ADMIN_ACCESS
+    let adminAccess = adminAccessFor(message.jid)
       ? await isAdmin(message, message.sender)
       : false;
-    if (!message.fromOwner && !adminAccess) {
-      return await message.sendReply(Lang.RESET_NEED_ADMIN);
-    }
+    if (!message.fromOwner && !adminAccess) return;
 
     const targetUser = message.mention?.[0] || message.reply_message?.jid;
     if (!targetUser) {
@@ -345,7 +396,7 @@ Module(
       console.error("Warning reset error:", error);
       await message.sendReply(Lang.RESET_FAILED);
     }
-  }
+  },
 );
 
 Module(
@@ -360,16 +411,20 @@ Module(
     const newLimit = parseInt(match[1]);
 
     if (!newLimit || newLimit < 1 || newLimit > 20) {
-      return await message.sendReply(Lang.LIMIT_INVALID.format(getWarnLimit(), helpPrefix()));
+      return await message.sendReply(
+        Lang.LIMIT_INVALID.format(getWarnLimit(), helpPrefix()),
+      );
     }
 
     try {
       const previous = getWarnLimit();
       await setVar("WARN", String(newLimit));
-      await message.sendReply(Lang.LIMIT_SET.format(newLimit, previous, newLimit));
+      await message.sendReply(
+        Lang.LIMIT_SET.format(newLimit, previous, newLimit),
+      );
     } catch (error) {
       console.error("Set warn limit error:", error);
       await message.sendReply(Lang.LIMIT_FAILED);
     }
-  }
+  },
 );

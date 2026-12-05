@@ -1,4 +1,8 @@
-// builds the envelope object every pipeline stage works on from a messages.upsert batch.
+// Copyright (C) 2021-2026 Sourav K (Twilight)
+//
+// Part of 𝐒𝐘𝐍𝐀𝐏𝐒𝐄-𝐗 모-MD, free software under version 3 of the GNU General Public
+// License with additional terms. See the LICENSE and NOTICE files.
+
 const { isGroup, isStatus, senderOf, botIds } = require("../identity");
 
 function normalize(raw, sock) {
@@ -23,7 +27,6 @@ function normalize(raw, sock) {
   };
 }
 
-// branch order matches the old handler; first match wins
 function extractText(env) {
   const { msg, botNumber } = env;
   const m = msg.message;
@@ -36,14 +39,19 @@ function extractText(env) {
   if (m?.imageMessage?.caption) return { text: m.imageMessage.caption };
   if (fromBotButton(m?.interactiveResponseMessage)) {
     return {
-      text: JSON.parse(m.interactiveResponseMessage.nativeFlowResponseMessage.paramsJson).id,
+      text: JSON.parse(
+        m.interactiveResponseMessage.nativeFlowResponseMessage.paramsJson,
+      ).id,
     };
   }
   if (fromBotButton(m?.templateButtonReplyMessage)) {
     return { text: m.templateButtonReplyMessage.selectedId };
   }
   // iOS answers a native quick_reply tap with buttonsResponseMessage, Android with templateButtonReplyMessage
-  if (fromBotButton(m?.buttonsResponseMessage) && m.buttonsResponseMessage.selectedButtonId) {
+  if (
+    fromBotButton(m?.buttonsResponseMessage) &&
+    m.buttonsResponseMessage.selectedButtonId
+  ) {
     return { text: m.buttonsResponseMessage.selectedButtonId };
   }
   if (fromBotButton(m?.listResponseMessage)) {
@@ -51,17 +59,38 @@ function extractText(env) {
     if (id) return { text: id };
   }
   if (m?.videoMessage?.caption) return { text: m.videoMessage.caption };
+  const doc =
+    m?.documentWithCaptionMessage?.message?.documentMessage ||
+    m?.documentMessage;
+  if (doc?.caption) return { text: doc.caption };
   if (m?.stickerMessage) return { text: false, sticker: true };
   return { text: false };
 }
 
-// "A ping" / "a ping" / ".Ping" all normalise to the same prefix
 function parseText(text) {
   if (!text) return null;
   const splitText = text.charAt(0).toLowerCase() + text.slice(1);
   const sCorrect =
-    splitText.charAt(0) + splitText.charAt(1).replace(" ", "") + splitText.slice(2);
-  return splitText.charAt(0) + sCorrect.charAt(1).toLowerCase() + sCorrect.slice(2);
+    splitText.charAt(0) +
+    splitText.charAt(1).replace(" ", "") +
+    splitText.slice(2);
+  return (
+    splitText.charAt(0) + sCorrect.charAt(1).toLowerCase() + sCorrect.slice(2)
+  );
 }
 
-module.exports = { normalize, extractText, parseText };
+const CONTROL_TYPES = new Set([
+  "protocolMessage",
+  "reactionMessage",
+  "encReactionMessage",
+]);
+
+function isControlMessage(message) {
+  const inner = message?.ephemeralMessage?.message || message;
+  // messageContextInfo can come first, so check every key
+  return (
+    Boolean(inner) && Object.keys(inner).some((type) => CONTROL_TYPES.has(type))
+  );
+}
+
+module.exports = { normalize, extractText, parseText, isControlMessage };
