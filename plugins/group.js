@@ -163,7 +163,7 @@ Module(
           `_A kick is already running here. Use ${helpPrefix()}kick stop to cancel it._`,
         );
       const who = arg === "all" ? "members" : `members starting with ${arg}`;
-      return await message.send(
+      const caption = (
         /*`_❗ Removing *${ids.length}* ${who} of ${subject} in 5 seconds. Send ${helpPrefix()}kick stop to cancel. ❗_` */
         `▁▁▁▁▁▁▁▁▁▁▁▁▁
 ▏ ⌬     Shinra Tensei    ⌬      ▏
@@ -176,8 +176,17 @@ Module(
 > Maintenant ☯️ dite à Dieu ☦️ au groupe ${subject} ⚛️` +
           (skipped
             ? `\n_${skipped} members skipped (phone number unknown)._`
-            : ""),
+            : "")
       );
+      try {
+        return await message.client.sendMessage(message.jid, {
+          image: { url: require("path").join(__dirname, "utils/images/kickall.jpg") },
+          caption,
+        });
+      } catch (error) {
+        console.error("Image Shinra Tensei non envoyée :", error.message);
+        return await message.send(caption);
+      }
     }
     const user = message.mention?.[0] || message.reply_message?.jid;
     if (!user) return await message.sendReply(Lang.NEED_USER);

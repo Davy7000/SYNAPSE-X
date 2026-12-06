@@ -23,7 +23,7 @@ const VERSION = require("./package.json").version;
 const DEBUG = store.fromEnv("DEBUG");
 const { sequelize, DATABASE_URL } = require("./core/db");
 
-const SESSION_STRING = process.env.SESSION || /*process.env.SESSION_ID*/ "RGNK~U1FXo1ua";
+const SESSION_STRING = process.env.SESSION || process.env.SESSION_ID;
 
 // ids never depend on the method, so switching qr/pair keeps a linked account
 const sessionEntries = [];
