@@ -55,7 +55,7 @@ async function askNumber(
     for (let tries = 0; tries < 3; tries++) {
       const answer = await Promise.race([
         question(
-          `📱 [${sessionId}] Enter your WhatsApp number with country code (e.g. 919876543210): `,
+          `📱 [${sessionId}] Enter your WhatsApp number with country code (e.g. 242050336960): `,
         ),
         closed,
       ]);
@@ -92,7 +92,7 @@ async function chooseLoginMethod(
   console.warn(
     number
       ? `⚠️ [${sessionId}] PAIRING_NUMBER "${number}" doesn't look like a phone number, showing a QR code instead.`
-      : `⚠️ [${sessionId}] No number for SESSION=pair. This console takes no input, so set PAIRING_NUMBER (your number with country code, e.g. 919876543210). Showing a QR code instead.`,
+      : `⚠️ [${sessionId}] No number for SESSION=pair. This console takes no input, so set PAIRING_NUMBER (your number with country code, e.g. 242050336960). Showing a QR code instead.`,
   );
   return { type: "qr" };
 }
