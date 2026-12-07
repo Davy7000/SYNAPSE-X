@@ -1,182 +1,137 @@
 const { Module } = require("../main");
 const fs = require("fs");
+const os = require("os");
+const path = require("path");
 const axios = require("axios");
-const FormData = require("form-data");
-const config = require("../config");
+const ffmpeg = require("fluent-ffmpeg");
+const { findMusic } = require("./utils");
+const { searchYoutube } = require("./utils/yt");
 
-const isFromMe = config.MODE === "public" ? false : true;
+// Extrait un court passage audio (marche aussi avec une vidéo)
+const extrait = (entree, sortie, debut) =>
+    new Promise((resolve, reject) => {
+        ffmpeg(entree)
+            .seekInput(debut)
+            .duration(20)
+            .noVideo()
+            .audioChannels(1)
+            .audioFrequency(44100)
+            .format("mp3")
+            .on("end", resolve)
+            .on("error", reject)
+            .save(sortie);
+    });
+
+const nombre = (n) =>
+    Number.isFinite(Number(n)) && n !== null && n !== ""
+        ? Number(n).toLocaleString("fr-FR")
+        : "Inconnu";
+
+const duree = (ms) => {
+    if (!ms) return "Inconnue";
+    const s = Math.round(ms / 1000);
+    return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+};
+
+const noms = (liste) => liste?.map((e) => e.name).join(", ") || "Inconnu";
+
+// Vues et likes (service gratuit Return YouTube Dislike)
+async function statsYoutube(id) {
+    try {
+        const { data } = await axios.get(
+            "https://returnyoutubedislikeapi.com/votes",
+            { params: { videoId: id }, timeout: 15000 }
+        );
+        return { vues: data.viewCount, likes: data.likes };
+    } catch {
+        return {};
+    }
+}
 
 Module(
-{
-    pattern: "identify ?(.*)",
-    fromMe: isFromMe,
-    desc: "Identify song from audio/video or URL",
-    use: "misc"
-},
-async (message, match) => {
+    {
+        pattern: "identify ?(.*)",
+        desc: "Identifie la chanson d'un audio ou d'une vidéo",
+        use: "search"
+    },
+    async (message) => {
+        const reply = message.reply_message;
+        if (!reply || !(reply.audio || reply.video || reply.document)) {
+            return await message.sendReply("_Répondez à un audio ou une vidéo avec la commande identify._");
+        }
 
-    const input = (match[1] || "").trim();
-    let mediaUrl = "";
-    let statusMsg;
-    let filePath;
+        let fichier;
+        const dossier = fs.mkdtempSync(path.join(os.tmpdir(), "identify-"));
 
-    try {
+        try {
+            await message.sendReply("_🎧 Recherche de la chanson..._");
+            fichier = await reply.download();
 
-        if (input && /^https?:\/\//i.test(input)) {
+            // 1. Reconnaissance : début, puis 30 s plus loin si rien trouvé
+            let song;
+            for (const debut of [0, 30]) {
+                const sortie = path.join(dossier, `${debut}.mp3`);
+                await extrait(fichier, sortie, debut);
+                if (fs.statSync(sortie).size < 10000) break;
+                song = await findMusic(fs.readFileSync(sortie));
+                if (song) break;
+            }
+            if (!song) return await message.sendReply("❌ _Chanson non reconnue._");
 
-            statusMsg = await message.sendReply("_🔍 Identifying song from URL..._");
-            mediaUrl = input;
+            const artistes = noms(song.artists);
 
-        } else if (
-            message.reply_message &&
-            (
-                message.reply_message.audio ||
-                message.reply_message.video ||
-                message.reply_message.document
-            )
-        ) {
+            // 2. Vidéo YouTube correspondante
+            let id = song.external_metadata?.youtube?.vid;
+            let video;
+            try {
+                const resultats = await searchYoutube(`${artistes} ${song.title}`, 5);
+                video = resultats.find((v) => v.id === id) || (!id && resultats[0]);
+                id = id || video?.id;
+            } catch (e) {
+                console.error("identify: recherche YouTube impossible:", e.message);
+            }
+            const stats = id ? await statsYoutube(id) : {};
 
-            statusMsg = await message.sendReply("_📤 Uploading media..._");
+            // 3. Résultat
+            const texte = [
+                "*🎵 Chanson identifiée*",
+                "",
+                `*Titre :* ${song.title}`,
+                `*Artiste :* ${artistes}`,
+                `*Album :* ${song.album?.name || "Inconnu"}`,
+                `*Sortie :* ${song.release_date || "Inconnue"}`,
+                `*Durée :* ${duree(song.duration_ms)}`,
+                `*Genres :* ${noms(song.genres)}`,
+                `*Label :* ${song.label || "Inconnu"}`,
+                ...(id
+                    ? [
+                          "",
+                          `*👁️ Vues :* ${nombre(stats.vues ?? video?.views)}`,
+                          `*👍 Likes :* ${nombre(stats.likes)}`,
+                          ...(video?.channel?.name ? [`*📺 Chaîne :* ${video.channel.name}`] : []),
+                          `*🔗* https://youtu.be/${id}`
+                      ]
+                    : [])
+            ].join("\n");
 
-            filePath = await message.reply_message.download();
-
-            const form = new FormData();
-            form.append("file", fs.createReadStream(filePath));
-
-            const upload = await axios.post(
-                "https://cdnfile.pages.dev/temp",
-                form,
-                {
-                    headers: form.getHeaders(),
-                    timeout: 120000,
-                    maxBodyLength: Infinity,
-                    maxContentLength: Infinity
+            if (id) {
+                try {
+                    return await message.sendMessage(
+                        { url: `https://i.ytimg.com/vi/${id}/hqdefault.jpg` },
+                        "image",
+                        { caption: texte }
+                    );
+                } catch (e) {
+                    console.error("identify: image impossible:", e.message);
                 }
-            );
-
-            if (
-                !upload.data ||
-                upload.data.status !== "success" ||
-                !upload.data.url
-            ) {
-                throw new Error("Upload failed.");
             }
-
-            mediaUrl = upload.data.url;
-
-            if (fs.existsSync(filePath)) fs.unlinkSync(filePath);
-
-            await message.edit(
-                "_🎧 Identifying song..._",
-                message.jid,
-                statusMsg.key
-            );
-
-        } else if (
-            message.reply_message &&
-            message.reply_message.text &&
-            /^https?:\/\//i.test(message.reply_message.text.trim())
-        ) {
-
-            statusMsg = await message.sendReply("_🔍 Identifying song from replied URL..._");
-            mediaUrl = message.reply_message.text.trim();
-
-        } else {
-
-            return await message.sendReply(
-`*_Reply to an audio/video/document or send:_*
-
-*.identify https://cdnfile.pages.dev/car.mp4*`
-            );
-
+            await message.sendReply(texte);
+        } catch (error) {
+            console.error("identify:", error);
+            await message.sendReply("❌ _Impossible d'identifier ce fichier._");
+        } finally {
+            fs.rmSync(dossier, { recursive: true, force: true });
+            if (fichier) fs.rmSync(fichier, { force: true });
         }
-
-        const { data } = await axios.get(
-            "https://jerrycoder.oggyapi.workers.dev/tool/identify",
-            {
-                params: {
-                    url: mediaUrl
-                },
-                timeout: 120000
-            }
-        );
-
-        if (!data || data.status !== "success" || !(data.result || data).title) {
-            throw new Error(data?.msg || "Song not found.");
-        }
-
-        const song = data.result || data;
-
-        const caption =
-`*🎵 Song Identified*
-
-*Title :* ${song.title || "Unknown"}
-
-*Artist :* ${song.artist || "Unknown"}
-
-*Album :* ${song.Album || "Unknown"}
-
-*Released :* ${song["Released on"] || "Unknown"}
-
-*Duration :* ${song.Duration || "Unknown"}
-
-*Label :* ${song.Label || "Unknown"}
-
-*Genres :* ${song.Genres || "Unknown"}
-
-*Shazam :*
-${song.shazam_url}`;
-
-        if (statusMsg) {
-            await message.edit(
-                "_✅ Song identified!_",
-                message.jid,
-                statusMsg.key
-            );
-        }
-
-        if (song.image) {
-
-            await message.sendMessage(
-                { url: song.image },
-                "image",
-                { caption }
-            );
-
-        } else {
-
-            await message.sendReply(caption);
-
-        }
-
-    } catch (err) {
-
-        if (filePath && fs.existsSync(filePath)) {
-            fs.unlinkSync(filePath);
-        }
-
-        const error =
-            err.response?.data?.msg ||
-            err.response?.data?.error ||
-            err.response?.data ||
-            err.message;
-
-        if (statusMsg) {
-
-            await message.edit(
-                `❌ _Failed to identify song._\n\n\`${error}\``,
-                message.jid,
-                statusMsg.key
-            );
-
-        } else {
-
-            await message.sendReply(
-                `❌ _Failed to identify song._\n\n\`${error}\``
-            );
-
-        }
-
     }
-
-});
+);

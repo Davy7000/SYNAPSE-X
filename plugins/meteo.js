@@ -59,19 +59,19 @@ const getWindDirection = (deg) => {
 };
 
 // ==========================================
-// COMMAND: .weather (Météo Actuelle)
+// COMMAND: .meteo (Météo Actuelle)
 // ==========================================
 Module({
-    pattern: 'weather ?(.*)',
+    pattern: 'meteo ?(.*)',
     fromMe: isPrivateBot,
     desc: 'Obtenir les informations météo d’une ville',
-    type: 'utility'
+    use: 'search'
 }, async (message, match) => {
     try {
         const city = match[1];
         
         if (!city) {
-            return await message.sendReply('❌ *Veuillez indiquer le nom d\'une ville !*\n\n*Exemple :* .weather Brazzaville');
+            return await message.sendReply('❌ *Veuillez indiquer le nom d\'une ville !*\n\n*Exemple :* .meteo Brazzaville');
         }
 
         await message.sendReply('🔍 *Synapse-X récupère les données météo...*');
@@ -131,7 +131,7 @@ Module({
 
         // Rendu textuel formaté
         let weatherInfo = `${emoji} *[ METEO : ${name.toUpperCase()}, ${country.toUpperCase()} ]*\n`;
-        weatherInfo += '━━━━━━━━━━━━━━━━━━━━━━\n';
+        weatherInfo += '━━━━━━━━━━━━━\n';
         weatherInfo += `🌡️ *Température :* ${temperature}°C (Ressenti : ${feelsLike}°C)\n`;
         weatherInfo += `☁️ *Condition :* ${description}\n`;
         weatherInfo += `💧 *Humidité :* ${humidity}%\n`;
@@ -140,7 +140,7 @@ Module({
         weatherInfo += `☁️ *Couverture nuageuse :* ${cloudCover}%\n`;
         weatherInfo += `🌅 *Lever du soleil :* ${sunrise}\n`;
         weatherInfo += `🌇 *Coucher du soleil :* ${sunset}\n`;
-        weatherInfo += '━━━━━━━━━━━━━━━━━━━━━━\n\n';
+        weatherInfo += '━━━━━━━━━━━━\n\n';
         weatherInfo += '> *Propulsé par l\'OSS Company*\n';
 
         await message.sendReply(weatherInfo);
@@ -159,16 +159,16 @@ Module({
 // COMMAND: .forecast (Prévisions 7 jours)
 // ==========================================
 Module({
-    pattern: 'forecast ?(.*)',
+    pattern: 'prevision ?(.*)',
     fromMe: isPrivateBot,
     desc: 'Obtenir les prévisions météo sur 7 jours',
-    type: 'utility'
+    use: 'search'
 }, async (message, match) => {
     try {
         const city = match[1];
         
         if (!city) {
-            return await message.sendReply('❌ *Veuillez indiquer le nom d\'une ville !*\n\n*Exemple :* .forecast Brazzaville');
+            return await message.sendReply('❌ *Veuillez indiquer le nom d\'une ville !*\n\n*Exemple :* .prevision Brazzaville');
         }
 
         await message.sendReply('🔍 *Synapse-X analyse les prévisions sur 7 jours...*');
@@ -204,7 +204,7 @@ Module({
         const daily = forecastResponse.data.daily;
 
         let forecastText = `📅 *[ PREVISIONS : ${name.toUpperCase()}, ${country.toUpperCase()} ]*\n`;
-        forecastText += '━━━━━━━━━━━━━━━━━━━━━━\n\n';
+        forecastText += '━━━━━━━━━━━━━\n\n';
 
         for (let i = 0; i < 7; i++) {
             const date = new Date(daily.time[i]);
@@ -229,7 +229,7 @@ Module({
             forecastText += `\n    💨 Vent : ${windSpeed} km/h\n\n`;
         }
 
-        forecastText += '━━━━━━━━━━━━━━━━━━━━━━\n';
+        forecastText += '━━━━━━━━━━━━━\n';
         forecastText += '> *Propulsé par l\'OSS Company*\n';
 
         await message.sendReply(forecastText);

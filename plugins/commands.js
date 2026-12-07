@@ -348,7 +348,7 @@ Module(
     // s'alignent verticalement de la même façon sur tous les appareils.
     // Les *astérisques* ne mettent PAS en gras à l'intérieur d'un bloc
     // monospace WhatsApp — ils ont donc été retirés ici.
-    const rawMenu = `╭═〘${botName}〙═⊷❍
+    const rawMenu = `╭═〘 ${botName} 〙═⊷❍
 ┃${star}╭──────────────
 ┃${star}│prefix : ${handlerPrefix}
 ┃${star}│plugins : ${i}

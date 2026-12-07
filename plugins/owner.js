@@ -13,7 +13,7 @@ const OWNER_DETAILS = {
     name: 'T W I L I G H T  ♛',
     title: 'Créateur du bot',
     number: '242050336960',
-    body: 'Développeur web',
+    body: 'LOID FORGER ♛',
     image: "https://i.ibb.co/PZdr7GK6/temp.jpg",
     thumbnailUrl: 'https://github.com/Davy7000/SYNAPSE-X'
 };
