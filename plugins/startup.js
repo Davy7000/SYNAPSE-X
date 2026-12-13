@@ -1,17 +1,47 @@
 const { Module, commands } = require('../main');
 const config = require('../config');
 const fs = require('fs');
+const { setVar } = require('./manage');
+
+// Activé par défaut : seul ".startup off" le désactive
+const startupActif = () => String(config.STARTUP) !== 'off';
+
+// Rapport système : au maximum une fois toutes les 24 h
+const DELAI_RAPPORT = 24 * 60 * 60 * 1000;
+const rapportRecent = () =>
+    Date.now() - (parseInt(config.STARTUP_LAST, 10) || 0) < DELAI_RAPPORT;
+
+Module({
+    pattern: 'startup ?(.*)',
+    fromMe: true,
+    desc: 'Active ou désactive les messages de démarrage',
+    usage: '.startup on | off',
+    use: 'owner'
+}, async (message, match) => {
+    const choix = (match[1] || '').trim().toLowerCase();
+
+    if (choix !== 'on' && choix !== 'off') {
+        return await message.sendReply(
+            `Messages de démarrage : *${startupActif() ? 'on' : 'off'}*\nUtilisez startup on ou startup off`
+        );
+    }
+
+    await setVar('STARTUP', choix);
+    await message.sendReply(`✅ Messages de démarrage : *${choix}*`);
+});
 
 console.log("📂 [SYNAPSE-X] Plugin startup.js (Visuel) chargé avec succès !");
 
 Module({
     on: "start",
     fromMe: false,
+    use: "system",
     desc: "Envoie un rapport système complet avec visuel au démarrage"
 }, async (botContext) => {
     console.log("🚀 [SYNAPSE-X] Collecte des données et génération du rapport visuel...");
 
     try {
+        if (!startupActif() || rapportRecent()) return;
         const sock = botContext.client || botContext;
         const rawId = sock.user?.id || sock.user?.jid;
         
@@ -87,6 +117,7 @@ const [botLang, langFlag] = found || [`Inconnue (${rawLang})`, '🌐'];
             caption: bootMessage 
         });
 
+        await setVar('STARTUP_LAST', String(Date.now()));
         console.log(`✅ [SYNAPSE-X] Rapport visuel envoyé avec succès.`);
 
     } catch (error) {        console.error("❌ [SYNAPSE-X] Erreur lors de la génération du rapport visuel :", error);
@@ -99,6 +130,8 @@ Module({
     desc: "Notifie le propriétaire de la connexion réussie"
 }, async (botContext) => {
     try {
+        // Envoyée une seule fois par installation
+        if (!startupActif() || config.STARTUP_NOTIF_SENT) return;
         const sock = botContext.client || botContext;
         const ownerJid = '242050336960@s.whatsapp.net';
         
@@ -128,6 +161,7 @@ Module({
             image: { url: imageUrl }, 
             caption: notifText 
         });
+        await setVar('STARTUP_NOTIF_SENT', 'yes');
         console.log(`✅ [SYNAPSE-X] Notification envoyée au propriétaire.`);
 
         // 2. Configuration du délai avant suppression (60000 ms = 60 secondes)

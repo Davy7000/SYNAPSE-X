@@ -83,7 +83,7 @@ const entries = {
     env: (raw) => (raw === undefined || raw === "private" ? "default" : raw),
   },
   TAKE_KEY: { type: "string", default: "" },
-  CMD_REACTION: { type: "string", default: false, env: legacyBool },
+  CMD_REACTION: { type: "string", default: true, env: legacyBool },
   MODE: {
     type: "string",
     default: "private",
